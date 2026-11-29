@@ -12,6 +12,10 @@ python3 -m http.server 8765
 
 零构建、零依赖，直接双击 `index.html` 也能跑（file:// 下可用）。
 
+## 设计文档
+
+想看整体设计、时间映射公式、动作两层模型、验收口径和路线图，读 [`docs/DESIGN.md`](docs/DESIGN.md)。
+
 ## 现在有什么
 
 - `index.html` / `styles.css` / `app.js` / `engine.js` —— 可运行的单页演示
