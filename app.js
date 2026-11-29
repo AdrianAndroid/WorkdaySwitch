@@ -318,6 +318,16 @@
       name.className = 'sname';
       name.textContent = st.name;
 
+      /* 最后一段绕回次日：给它挂个"跨夜"败子，结束钟点写成"次日 08:30"，
+         否则两行都显示 08:30，看不出这是一天里的哪一个 */
+      var isLast = st === sch.stages[sch.stages.length - 1];
+      if (isLast) {
+        var cross = document.createElement('em');
+        cross.className = 'scross';
+        cross.textContent = '跨夜';
+        name.appendChild(cross);
+      }
+
       var inp = document.createElement('input');
       inp.type = 'time';
       inp.value = fmtClock(st.from + sch.dayStart);
@@ -326,7 +336,9 @@
 
       var end = document.createElement('span');
       end.className = 'send';
-      end.textContent = '→ ' + fmtClock(st.to + sch.dayStart);
+      end.textContent = isLast
+        ? '→ 次日 ' + fmtClock(sch.stages[0].from + sch.dayStart)
+        : '→ ' + fmtClock(st.to + sch.dayStart);
 
       row.appendChild(name);
       row.appendChild(inp);

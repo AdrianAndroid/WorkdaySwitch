@@ -227,7 +227,8 @@
   /* 当前阶段的时段，如 "09:00 - 12:00" */
   function stageSpan(min) {
     var st = stageAt(min == null ? 0 : min);
-    return clockText(st.from) + ' - ' + clockText(st.to);
+    /* 跨零点的那段写成"21:30 - 次日 08:30"，否则跟开头那行撞成同一个钟点 */
+    return clockText(st.from) + ' - ' + (st.to >= 1440 ? '次日 ' : '') + clockText(st.to);
   }
   /* 兼容旧名 */
   function sceneSpan(s) { return stageSpan(s.minutes); }
@@ -1387,6 +1388,6 @@
     stageAt: stageAt, stageSpan: stageSpan, lensWorldX: lensWorldX, bandAt: bandAt,
     setSchedule: setSchedule, getSchedule: getSchedule, scheduleConfig: scheduleConfig,
     DEFAULT_SCHEDULE: DEFAULT_SCHEDULE,
-    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.8.0'
+    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.8.1'
   };
 });
