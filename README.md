@@ -16,6 +16,8 @@ python3 -m http.server 8765
 
 - `index.html` / `styles.css` / `app.js` / `engine.js` —— 可运行的单页演示
 - `docs/analysis/video-frame-analysis.md` —— 参考视频的逐帧分析：几何、调色、节奏、五个场景、取证帧（原片是第三方作品录屏，未进仓库，见下）
+- `docs/analysis/lens-layering.md` —— 44–79 秒段的分层取证：主角不动、街景不动、镜内是独立的"生活层"
+- `openspec/changes/add-life-layer/` —— 把镜内拆成独立生活层的设计与任务（下一步实施）
 - `docs/analysis/frames/` —— 9 张关键帧取证图
 - `openspec/changes/add-capsule-day-switch/` —— 需求与设计（`design.md` 第 9 节是实现回填的实测参数）
 - `tools/art.html` —— 五场景 6 倍总览，改美术后刷这页看效果
@@ -51,6 +53,9 @@ python3 -m http.server 8765
 |---|---|---|
 | **主角 actor** | 每个场景里的像素人，固定站在中景，球会路过并罩住他 | `person` / `personSit` |
 | **道具 prop** | 床、桌子、显示器、车窗广告、霓虹等 | `PAINT.*` 里的绘制调用 |
+| **街道层 street** | 镜外的空景：窗、工位、地板、吊灯，无人 | `paintStreet*` |
+| **生活层 life** | 只在镜内出现的主角与桌上杂物，独立于街道层 | `paintLife*` |
+| **时刻块 moment** | 生活层的一个时段切片，有唯一时间锚点和横坐标 | `LIFE[]` |
 | **一轮 cycle** | 07:30 → 次日 07:30 的完整 24 小时，一天只走一遍 | `DAY_SECONDS` |
 | **硬切 hard cut** | 场景之间不做淡入淡出，一帧换图 | `sceneId` 切换 |
 | **节点条 node bar** | 胶囊下方那排「07:00 早起 / 08:15 早地铁…」，点了跳段 | `#nodes` |
