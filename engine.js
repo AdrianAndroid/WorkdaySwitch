@@ -17,92 +17,209 @@
   var LH = 40;
   var FLOOR_Y = 26;      /* 室内场景地板线 */
 
-  /* ---------------- 时间映射（t 0..1 → 距 07:30 的分钟数，0..1440） ----------------
+  /* ---------------- 时间映射（t 0..1 → 一天里的第 0..1440 分钟） ----------------
      匀速：播放进度与一天 24 小时严格成正比，球在横轴上的速度恒定。
-     以后接真实时间/日历事件时，把这里的 t 换成 (now - dayStart)/86400000 即可，
-     不需要改任何下游代码。 */
+     0 分钟对应"第一个阶段的开始"，具体钟点由阶段表决定（默认 06:00 起床）。
+     以后接真实时间/日历事件时，把这里的 t 换成 (now - dayStart)/86400000 即可。 */
   function minutesAt(t) {
     var u = t - Math.floor(t);
     return u * 1440;
   }
 
-  /* ---------------- 五段场景 ---------------- */
+  /* ---------------- 场景 = 一张街景底图 ----------------
+     scene 只负责"房间长什么样"，不再携带时间：时间全在阶段表里。
+     axMin/axMax = 这个房间里主角的合法站位区间（受床/椅子/工位等陈设约束）。 */
   var SCENES = [
-    {
-      id: 'morning', tab: '07:00 早起', name: '公寓晨光', from: 0, to: 45,
-      theme: 'light',
-      lens: [{ at: 0, text: '闹钟轰鸣 · SMF 唤醒' }]
-    },
-    {
-      id: 'metroAM', tab: '08:15 早地铁', name: '早高峰地铁', from: 45, to: 120,
-      theme: 'light', live: true,
-      lens: [{ at: 0, text: '早高峰穿梭 · 灵蝶伴行' }]
-    },
-    {
-      id: 'office', tab: '09:30 办公', name: '办公室日光', from: 120, to: 660,
-      theme: 'light',
-      lens: [{ at: 0, text: '屏幕暗藏摸鱼小橘猫' }]
-    },
-    {
-      id: 'metroPM', tab: '18:30 晚地铁', name: '晚高峰地铁', from: 660, to: 780,
-      theme: 'dusk', live: true,
-      lens: [
-        { at: 0, text: 'SuperMataFly 星夜穿行' },
-        { at: 700, text: '归家倒计时 · 想念沙发' }
-      ]
-    },
-    {
-      id: 'night', tab: '20:30 归家', name: '跨夜梦境', from: 780, to: 1440,
-      theme: 'dark',
-      lens: [{ at: 0, text: 'SuperMataFly 跨夜伴飞' }]
-    }
+    { id: 'morning', name: '公寓晨光', theme: 'light', axMin: 19, axMax: 26 },
+    { id: 'metroAM', name: '早高峰地铁', theme: 'light', axMin: 22, axMax: 110 },
+    /* follow: 站位跟着球走（办公室是一排同样的工位，人跟着镜头挪看不出来）。
+       床上/床边的房间不能 follow，否则床会跟着人滑。 */
+    { id: 'office',  name: '办公室日光', theme: 'light', axMin: 18, axMax: 112, follow: true },
+    { id: 'metroPM', name: '晚高峰地铁', theme: 'dusk',  axMin: 22, axMax: 110 },
+    { id: 'night',   name: '跨夜梦境', theme: 'dark',  axMin: 80, axMax: 85 }
   ];
-
-  /* 球心轨道：07:30 在最左，次日 07:30 在最右，24 小时线性走一遍。
-     两端各留 0.15，保证球完全落在胶囊内容区里（球半径 0.133）。 */
-  var LENS_X0 = 0.150;
-  var LENS_X1 = 0.850;
-
-  var LENS_R = 0.133;   /* 球半径 / 内容宽（实测 145/545 直径） */
-
-  function sceneIndexAt(min) {
-    for (var i = 0; i < SCENES.length; i++) {
-      var s = SCENES[i];
-      if (min >= s.from && min < s.to) return i;
-    }
+  var SCENE_BY_ID = {};
+  for (var si = 0; si < SCENES.length; si++) SCENE_BY_ID[SCENES[si].id] = SCENES[si];
+  function sceneIndexById(id) {
+    for (var i = 0; i < SCENES.length; i++) if (SCENES[i].id === id) return i;
     return 0;
   }
 
-  function lensTextAt(scene, min) {
-    var txt = scene.lens[0].text;
-    for (var i = 0; i < scene.lens.length; i++) {
-      if (min >= scene.lens[i].at) txt = scene.lens[i].text;
-    }
-    return txt;
+  /* ---------------- 阶段表：一天切成几段，每段的钟点可改 ----------------
+     start = 这一阶段的开始钟点（0..1439，午夜起算的分钟）。
+     结束时间不单独存：就是下一阶段的开始，最后一段绕回第一段——这样永远首尾相接、没有缝。
+     bands = 阶段内的动作带，f 是"阶段内的相对位置" 0..1。
+     用相对位置而不是绝对分钟：改阶段时长，动作按比例拉伸，不会把某段动作挤没。 */
+  var DEFAULT_SCHEDULE = [
+    { id: 'wake', name: '起床', scene: 'morning', start: 360,   /* 06:00 */
+      lens: '闹钟轰鸣 · SMF 唤醒',
+      bands: [
+        { f: 0,    pose: 'sitBed' },
+        { f: 0.40, pose: 'stand' },
+        { f: 0.62, pose: 'walk', dx: 6 }
+      ] },
+    { id: 'commuteAM', name: '通勤', scene: 'metroAM', start: 450,  /* 07:30 */
+      lens: '早高峰穿梭 · 灵蝶伴行',
+      bands: [{ f: 0, pose: 'strap' }] },
+    { id: 'workAM', name: '上午工作', scene: 'office', start: 540,   /* 09:00 */
+      lens: '上午开工 · 屏幕里藏着小橘猫',
+      bands: [{ f: 0, pose: 'sitType' }] },
+    { id: 'lunch', name: '中午休息', scene: 'office', start: 720,    /* 12:00 */
+      lens: '午饭时间 · 便当与窗光',
+      bands: [{ f: 0, pose: 'sitLunch' }] },
+    { id: 'workPM', name: '下午工作', scene: 'office', start: 810,   /* 13:30 */
+      lens: '下午的工位 · 键盘、摸鱼、打盹',
+      bands: [
+        { f: 0,    pose: 'sitType' },
+        { f: 0.34, pose: 'sitStretch' },
+        { f: 0.46, pose: 'sitPhone' },
+        { f: 0.72, pose: 'sitSleep' },
+        { f: 0.88, pose: 'sitType' }
+      ] },
+    { id: 'commutePM', name: '通勤', scene: 'metroPM', start: 1080,  /* 18:00 */
+      lens: 'SuperMataFly 星夜穿行',
+      bands: [{ f: 0, pose: 'strap' }] },
+    { id: 'rest', name: '回家休息', scene: 'night', start: 1170,     /* 19:30 */
+      lens: 'SuperMataFly 跨夜伴飞',
+      bands: [
+        { f: 0,    pose: 'sitBed' },
+        { f: 0.18, pose: 'sitPhone' },
+        { f: 0.42, pose: 'lieBed' }
+      ] }
+  ];
+
+  /* 球心轨道：一天的 0 分钟在最左，1440 分钟在最右，线性走一遍。
+     两端各留 0.15，保证球完全落在胶囊内容区里（球半径 0.133）。 */
+  var LENS_X0 = 0.150;
+  var LENS_X1 = 0.850;
+  var LENS_R = 0.133;   /* 球半径 / 内容宽（实测 145/545 直径） */
+
+  /* 某一分钟时球心在世界坐标（0..LW）里的位置——主角站位、可见性都拿它算 */
+  function lensWorldX(min) {
+    return LW * (LENS_X0 + (LENS_X1 - LENS_X0) * (min / 1440));
   }
 
+  var SCHED = null;   /* 派生表：由阶段表算出来的绝对区间 + 每场景站位 */
+
+  function buildSchedule(list) {
+    var src = [];
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      src.push({ id: b.id, name: b.name, scene: b.scene, start: ((b.start % 1440) + 1440) % 1440,
+                 lens: b.lens, bands: b.bands.slice(0) });
+    }
+    if (src.length < 2) throw new Error('阶段至少 2 段');
+    var dayStart = src[0].start;
+    for (var j = 0; j < src.length; j++) {
+      src[j].off = ((src[j].start - dayStart) % 1440 + 1440) % 1440;
+    }
+    src.sort(function (a, b2) { return a.off - b2.off; });
+    if (src[0].off !== 0) throw new Error('首段必须从 0 起');
+    for (var k = 1; k < src.length; k++) {
+      if (src[k].off <= src[k - 1].off) throw new Error('阶段开始时间必须递增：' + src[k].name);
+    }
+
+    /* 1) 每段的时间区间 */
+    var stages = [];
+    for (var m = 0; m < src.length; m++) {
+      var from = src[m].off;
+      var to = (m + 1 < src.length) ? src[m + 1].off : 1440;
+      if (to - from < 10) throw new Error('每段至少 10 分钟：' + src[m].name);
+      stages.push({
+        index: m, id: src[m].id, name: src[m].name, sceneId: src[m].scene,
+        from: from, to: to, lens: src[m].lens || '',
+        theme: SCENE_BY_ID[src[m].scene] ? SCENE_BY_ID[src[m].scene].theme : 'light',
+        src: src[m].bands, bands: []
+      });
+    }
+
+    /* 2) 每段的站位：取本段中点那一刻球心的位置，再夹到该房间陈设允许的站位区间。
+          为什么不按场景统一取：办公室横跨 9 小时，球会走 36 格，一个站位罩不住整段。
+          改时间段 → 站位自动重算，主角始终在那个阶段的镜子中央。 */
+    var sceneX = {};
+    for (var q = 0; q < stages.length; q++) {
+      var st0 = stages[q];
+      var sc = SCENE_BY_ID[st0.sceneId];
+      var wx = Math.round(lensWorldX((st0.from + st0.to) / 2));
+      if (sc) wx = Math.max(sc.axMin, Math.min(sc.axMax, wx));
+      st0.ax = wx;
+      if (sceneX[st0.sceneId] == null) sceneX[st0.sceneId] = wx;
+    }
+
+    /* 3) 动作带：相对位置 → 绝对区间 */
+    for (var r = 0; r < stages.length; r++) {
+      var st = stages[r], span = st.to - st.from, base = st.ax;
+      var scn = SCENE_BY_ID[st.sceneId] || {};
+      var bs = st.src;
+      for (var n = 0; n < bs.length; n++) {
+        var bf = (bs[n].f == null) ? (n / Math.max(1, bs.length)) : bs[n].f;
+        var bt = (n + 1 < bs.length) ? ((bs[n + 1].f == null) ? 1 : bs[n + 1].f) : 1;
+        st.bands.push({
+          pose: bs[n].pose,
+          from: st.from + bf * span,
+          to: st.from + Math.max(bf + 0.0001, bt) * span,
+          x: base,
+          x2: (bs[n].dx == null) ? null : Math.max(0, Math.min(LW - 11, base + bs[n].dx)),
+          follow: !!scn.follow, lo: scn.axMin == null ? 0 : scn.axMin, hi: scn.axMax == null ? LW : scn.axMax
+        });
+      }
+    }
+
+    for (var z = 0; z < stages.length; z++) delete stages[z].src;
+    return { dayStart: dayStart, stages: stages, sceneX: sceneX, bands: [].concat.apply([], stages.map(function (z) { return z.bands; })) };
+  }
+
+  SCHED = buildSchedule(DEFAULT_SCHEDULE);
+
+  function setSchedule(list) {
+    SCHED = buildSchedule(list);
+    return SCHED;
+  }
+  function getSchedule() {
+    return SCHED;
+  }
+  function scheduleConfig() {
+    return SCHED.stages.map(function (s2) { return { id: s2.id, name: s2.name, start: ((s2.from + SCHED.dayStart) % 1440) }; });
+  }
+
+  function stageAt(min) {
+    var list = SCHED.stages;
+    for (var i = 0; i < list.length; i++) {
+      if (min >= list[i].from && min < list[i].to) return list[i];
+    }
+    return list[list.length - 1];
+  }
+
+  /* 分钟（自一天起点）→ 钟点文本 */
   function clockText(min) {
-    var m = ((Math.floor(min) + 450) % 1440 + 1440) % 1440;
+    var m = ((Math.floor(min) + SCHED.dayStart) % 1440 + 1440) % 1440;
     var h = Math.floor(m / 60), mm = m % 60;
     return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm;
   }
 
-  /* 当前场景的时段，如 "07:30 - 08:15" */
-  function sceneSpan(s) {
-    var sc = SCENES[s.sceneIndex];
-    return clockText(sc.from) + ' - ' + clockText(sc.to);
+  /* 当前阶段的时段，如 "09:00 - 12:00" */
+  function stageSpan(min) {
+    var st = stageAt(min == null ? 0 : min);
+    return clockText(st.from) + ' - ' + clockText(st.to);
   }
+  /* 兼容旧名 */
+  function sceneSpan(s) { return stageSpan(s.minutes); }
 
   function update(s) {
     s.minutes = minutesAt(s.t);
-    s.clock = ((Math.floor(s.minutes) + 450) % 1440 + 1440) % 1440;
-    s.sceneIndex = sceneIndexAt(s.minutes);
+    s.clock = ((Math.floor(s.minutes) + SCHED.dayStart) % 1440 + 1440) % 1440;
+    var st = stageAt(s.minutes);
+    s.stageIndex = st.index;
+    s.stageId = st.id;
+    s.stageName = st.name;
+    s.sceneId = st.sceneId;
+    s.sceneIndex = sceneIndexById(st.sceneId);
     var sc = SCENES[s.sceneIndex];
-    s.sceneId = sc.id;
-    s.sceneU = Math.max(0, Math.min(1, (s.minutes - sc.from) / (sc.to - sc.from)));
+    s.sceneU = Math.max(0, Math.min(1, (s.minutes - st.from) / (st.to - st.from)));
+    s.stageU = s.sceneU;
     s.lensTarget = LENS_X0 + (LENS_X1 - LENS_X0) * (s.minutes / 1440);
     s.theme = sc.theme;
-    s.lensText = lensTextAt(sc, s.minutes);
+    s.lensText = st.lens || sc.name;
     s.clockText = clockText(s.minutes);
     return s;
   }
@@ -149,7 +266,7 @@
   /* 每套动作的帧数，按 8fps 播 */
   var POSE_FRAMES = {
     sitBed: 6, lieBed: 6, strap: 8, walk: 8, stand: 6,
-    sitType: 8, sitPhone: 8, sitStretch: 8, sitSleep: 8
+    sitType: 8, sitPhone: 8, sitStretch: 8, sitSleep: 8, sitLunch: 8
   };
 
   /* 帧表：每套动作的逐帧偏移。用查表而不是正弦——1px 精度下手调才看得见差别 */
@@ -169,47 +286,27 @@
     /* 车厢吊环：列车行进带来的左右晃 1px */
     strap:   { sway: [0, 0, 1, 1, 0, 0, -1, -1] },
     /* 走路：四拍步态重复两遍 */
-    walk:    { step: [0, 1, 2, 1, 0, 1, 2, 1] }
+    walk:    { step: [0, 1, 2, 1, 0, 1, 2, 1] },
+    /* 吃午饭：右手抬筷子两档 + 咀嚼点头 */
+    lunch:   { arm: [0, 1, 2, 2, 1, 0, 0, 1], chew: [0, 1, 0, 1, 1, 0, 1, 0] }
   };
 
-  /* 生活层时刻带：分钟区间 → 姿势。区间是"一天里的绝对分钟"，与场景段同一坐标系 */
-  var LIFE = {
-    morning: [
-      { from: 0, to: 45, pose: 'sitBed', x: 21 }
-    ],
-    metroAM: [
-      { from: 45, to: 120, pose: 'strap', x: 25 }
-    ],
-    office: [
-      { from: 120, to: 150, pose: 'walk', x: 32, x2: 44 }, /* 09:30 从门口走到工位 */
-      { from: 150, to: 300, pose: 'sitType', x: 44 },     /* 10:00 开工 */
-      { from: 300, to: 330, pose: 'sitStretch', x: 44 },  /* 12:30 伸腰 */
-      { from: 330, to: 420, pose: 'sitType', x: 44 },
-      { from: 420, to: 480, pose: 'sitPhone', x: 44 },    /* 14:30 摸鱼 */
-      { from: 480, to: 540, pose: 'sitType', x: 44 },
-      { from: 540, to: 600, pose: 'sitSleep', x: 44 },    /* 16:30 犯困 */
-      { from: 600, to: 660, pose: 'sitType', x: 44 }
-    ],
-    metroPM: [
-      { from: 660, to: 780, pose: 'strap', x: 71 }
-    ],
-    night: [
-      { from: 780, to: 900, pose: 'sitBed', x: 84 },    /* 20:30 坐在床边 */
-      { from: 900, to: 1440, pose: 'lieBed', x: 92 }    /* 22:30 钻进被窝 */
-    ]
-  };
-
-  function lifeAt(sceneId, minutes) {
-    var list = LIFE[sceneId];
-    if (!list) return null;
+  /* 动作带：分钟 → 当前姿势。带子由阶段表按相对位置展开，见 buildSchedule */
+  function bandAt(minutes) {
+    var list = SCHED.bands;
     for (var i = 0; i < list.length; i++) {
       if (minutes >= list[i].from && minutes < list[i].to) return list[i];
     }
     return list[list.length - 1];
   }
 
-  /* 时刻带里的横坐标：给了 x2 就在段内线性走过去（走路段用） */
+  /* 带子里的横坐标：给了 x2 就在带内线性走过去（走路带用） */
   function actorX(act, minutes) {
+    if (act.follow) {
+      /* 跟着球心走：主角永远在镜子中央，房间从身后滑过去 */
+      var wx = Math.round(lensWorldX(minutes) - 1);
+      return Math.max(act.lo, Math.min(act.hi, wx));
+    }
     if (act.x2 == null) return act.x;
     var span = (act.to - act.from) || 1;
     var k = (minutes - act.from) / span;
@@ -279,6 +376,7 @@
     if (pose === 'sitSleep') hd += FT.sleep.breathe[t];
     if (pose === 'sitStretch' && FT.stretch.up[t] >= 2) hd -= 1;   /* 伸腰时头跟着抬 */
     if (pose === 'sitPhone') hd += FT.phone.nod[t];
+    if (pose === 'sitLunch') hd += FT.lunch.chew[t];
     if (pose === 'sitBed') hx += (FT.bed.tilt[t] ? 1 : 0);
 
     R(2 + hx, -12 + hd, 6, 4, dark);                /* 头发 */
@@ -309,6 +407,18 @@
         var zy = -13 - Math.floor(ph / 2);
         R(8 + (i & 1), zy - i, 1, 1, 'rgba(255,255,255,' + (0.5 - i * 0.12).toFixed(2) + ')');
       }
+    } else if (pose === 'sitLunch') {               /* 午饭：左手扶饭盒，右手抬筷子往嘴里送 */
+      var la = FT.lunch.arm[t];
+      R(0, -6, 1, 3, dark);
+      R(9, -6, 1, 3, dark);
+      R(2, -6, 6, 2, '#efe6d2');                    /* 饭盒 */
+      R(2, -4, 6, 1, '#cbbfa6');
+      R(3, -7, 4, 1, '#e9d9b6');                    /* 米饭 */
+      R(4, -7, 1, 1, '#c9622f');                    /* 菜 */
+      R(1, -5, 1, 1, skin);                         /* 左手托着 */
+      R(8, -6 - la, 1, 2, skin);                    /* 右手（抬起来） */
+      R(6, -8 - la, 1, 3 + la, dark);               /* 筷子 */
+      R(6, -9 - la, 1, 1, '#d8c9a8');
     } else if (pose === 'sitStretch') {
       var up = FT.stretch.up[t];                    /* 0→3→0 一次完整伸懒腰 */
       R(0, -13 - up, 1, 7, dark);
@@ -320,6 +430,15 @@
       R(9, -6, 1, 4, dark);
     }
   }
+
+  /* 身后层：要在主角背后画的随身陈设（椅子）。世界坐标，与街景同画布 */
+  var LIFE_BACK = {
+    office: function (g, P, act, ax) {
+      var px = Math.round(ax) - 3;
+      g.fillStyle = '#4a4f57'; g.fillRect(px, 23, 14, 4);
+      g.fillStyle = '#5d636c'; g.fillRect(px, 23, 14, 1);
+    }
+  };
 
   /* 生活层附加物：被子、影子、桌面小物（世界坐标，与街景同画布） */
   var LIFE_PROPS = {
@@ -723,9 +842,7 @@
     k.fill(129, 17, 7, 7, P.plant);
     k.fill(131, 15, 4, 3, P.plantD);
 
-    /* 椅子（人由生活层绘制） */
-    k.fill(41, 23, 14, 4, '#4a4f57');
-    k.fill(41, 23, 14, 1, '#5d636c');
+    /* 椅子跟着人走，画在 LIFE_BACK.office */
     PAL.office = P;
   };
 
@@ -904,6 +1021,8 @@
       var P = PAL[scene.id] || PAL.office || {};
       var fy = ACTOR_FY[scene.id] != null ? ACTOR_FY[scene.id] : 26;
       var act = { pose: pose, x: ax };
+      var back = LIFE_BACK[scene.id];
+      if (back) back(g, P, act, ax, f);
       drawPose(g, ax, fy, P, pose, f);
       var props = LIFE_PROPS[scene.id];
       if (props) props(g, P, act, ax, f);
@@ -914,7 +1033,7 @@
     }
 
     function draw(ctx, s, box) {
-      var scene = SCENES[s.sceneIndex];
+      var scene = SCENE_BY_ID[s.sceneId] || SCENES[0];
       var v = ensure(scene);
       ctx.imageSmoothingEnabled = false;
 
@@ -949,26 +1068,27 @@
       );
 
       /* Z4-b 生活层：主角 sprite 叠在同一放大坐标系里，8fps 逐帧 */
-      var act = lifeAt(scene.id, s.minutes == null ? 0 : s.minutes);
+      var act = bandAt(s.minutes == null ? 0 : s.minutes);
       if (act) {
         var mins = s.minutes == null ? 0 : s.minutes;
         var clock = s.animClock != null ? s.animClock : s.t * 90;
         var ax = Math.round(actorX(act, mins));
         var fi = Math.floor(clock * 8) % (POSE_FRAMES[act.pose] || 2);
-        var key = scene.id + '|' + act.pose + '|' + ax;
-
-        /* 动作切换做 0.28 秒交叉淡化；换场景是硬切，不淡 */
-        if (key !== lifeState.key) {
-          if (lifeState.key && lifeState.key.indexOf(scene.id + '|') === 0) {
-            lifeState.prev = { pose: lifeState.pose, ax: lifeState.ax };
-          } else {
-            lifeState.prev = null;
-          }
-          lifeState.key = key;
-          lifeState.pose = act.pose;
-          lifeState.ax = ax;
-          lifeState.switchClock = clock;
+        /* 交叉淡化只看"姿势有没有变"：换场景硬切；follow 挪一格不算切换，不淡 */
+        if (lifeState.key !== scene.id) {
+          lifeState.key = scene.id;
+          lifeState.prev = null;
+          lifeState.pose = null;
         }
+        if (lifeState.pose && lifeState.pose !== act.pose) {
+          lifeState.prev = { pose: lifeState.pose, ax: lifeState.ax };
+          lifeState.switchClock = clock;
+        } else if (lifeState.pose === act.pose) {
+          /* 同姿势：跟着球挪位置，不触发淡化 */
+        }
+        if (!lifeState.pose) lifeState.prev = null;
+        lifeState.pose = act.pose;
+        lifeState.ax = ax;
         /* 暂停/定点截图时不淡化：动画时钟不前进，硬等 fade 会永远停在第 0 帧 */
         var fade = (lifeState.prev && s.playing !== false) ? (clock - lifeState.switchClock) / 0.28 : 1;
         if (fade >= 1) { fade = 1; lifeState.prev = null; }
@@ -1081,6 +1201,9 @@
     LW: LW, LH: LH, SCENES: SCENES, LENS_R: LENS_R,
     minutesAt: minutesAt, update: update, initialState: initialState,
     clockText: clockText, sceneSpan: sceneSpan, createRenderer: createRenderer,
-    LIFE: LIFE, lifeAt: lifeAt, actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.6.0'
+    stageAt: stageAt, stageSpan: stageSpan, lensWorldX: lensWorldX, bandAt: bandAt,
+    setSchedule: setSchedule, getSchedule: getSchedule, scheduleConfig: scheduleConfig,
+    DEFAULT_SCHEDULE: DEFAULT_SCHEDULE,
+    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.7.0'
   };
 });

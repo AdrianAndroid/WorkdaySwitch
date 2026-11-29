@@ -293,3 +293,58 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- 阶段时间面板 ---------- */
+.sheet {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-2);
+  padding: 14px 14px 10px;
+  margin: 0 0 12px;
+}
+.sheet[hidden] { display: none; }
+.sheet-head { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.sheet-head b { font-size: 13px; letter-spacing: .02em; }
+.sheet-head span { font-size: 11px; color: var(--dim); line-height: 1.5; }
+.rows { display: flex; flex-direction: column; gap: 2px; }
+.srow {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  border-top: 1px solid var(--line);
+}
+.srow:first-child { border-top: 0; }
+.sname { font-size: 12.5px; }
+.srow input[type="time"] {
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 6px;
+  min-width: 84px;
+}
+.srow input[type="time"]:focus { outline: none; border-color: var(--dim-2); }
+.send { font-size: 11px; color: var(--dim-2); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
+.sheet-err { min-height: 15px; margin: 6px 0 0; font-size: 11.5px; color: #c0503c; }
+.sheet-acts { display: flex; justify-content: flex-end; gap: 10px; padding-top: 4px; }
+.sheet-acts button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.sheet-acts button:hover { border-color: var(--dim-2); }
+.sheet-acts #btn-sched-done { background: var(--node-active-bg); color: var(--node-active-fg); border-color: var(--node-active-bg); }
+.node b { font-weight: 500; }
+.node i { font-style: normal; font-size: 9.5px; color: var(--dim-2); margin-left: 5px; font-variant-numeric: tabular-nums; }
+.node.is-active i { color: inherit; opacity: .62; }

@@ -43,10 +43,26 @@
   </section>
 
   <div class="actions">
+    <button class="pill" id="btn-sched" type="button" aria-expanded="false">
+      <i class="dot dot-muted"></i><span>阶段时间</span>
+    </button>
     <button class="pill" id="btn-loop" type="button">
       <i class="dot dot-warm"></i><span>暂停循环</span>
     </button>
   </div>
+
+  <section class="sheet" id="sheet-sched" hidden aria-label="阶段时间设置">
+    <div class="sheet-head">
+      <b>一天七个阶段</b>
+      <span>改"开始"就行，结束自动接下一天；顺序必须递增，每段至少 10 分钟</span>
+    </div>
+    <div class="rows" id="sched-rows"></div>
+    <p class="sheet-err" id="sched-err" role="status"></p>
+    <div class="sheet-acts">
+      <button type="button" id="btn-sched-reset">恢复默认</button>
+      <button type="button" id="btn-sched-done">完成</button>
+    </div>
+  </section>
 
   <p class="hint">拖动透明玻璃球推进时间 · 镜外是褪色日常，镜内显露鲜活色彩与<br>SuperMataFly 守护彩蛋</p>
   <p class="tail">SUPERPATAFLY · INTERACTIVE PIXEL EDITION</p>

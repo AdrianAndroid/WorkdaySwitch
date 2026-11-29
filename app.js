@@ -31,6 +31,58 @@
     }
   });
 
+  /* ---------------- 阶段表（时间可改） ----------------
+     持久化只存 {id, start}：场景、动作带仍来自 engine 的默认阶段表，
+     这样以后加新阶段/改动作，用户存的老时间会自动套到新结构上。 */
+  var SCHED_KEY = 'wds.schedule.v1';
+
+  function readStored() {
+    try {
+      var raw = localStorage.getItem(SCHED_KEY);
+      if (!raw) return null;
+      var list = JSON.parse(raw);
+      return Array.isArray(list) && list.length ? list : null;
+    } catch (e) { return null; }
+  }
+  function writeStored(list) {
+    try { localStorage.setItem(SCHED_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  /* starts 是 {阶段 id: 开始分钟}：按 id 套，不按顺序，改顺序也不会串 */
+  function buildList(starts) {
+    return WDS.DEFAULT_SCHEDULE.map(function (d) {
+      return {
+        id: d.id, name: d.name, scene: d.scene,
+        start: (starts && starts[d.id] != null) ? starts[d.id] : d.start,
+        lens: d.lens, bands: d.bands
+      };
+    });
+  }
+  function applyStarts(starts) {
+    WDS.setSchedule(buildList(starts));   /* 抛错就保持旧表，调用方 catch */
+    if (state) WDS.update(state);
+  }
+  function startsFromStored(list) {
+    var m = {};
+    list.forEach(function (o) { if (o && o.id != null) m[o.id] = o.start; });
+    return m;
+  }
+
+  var stored = readStored();
+  if (stored) {
+    try { applyStarts(startsFromStored(stored)); } catch (e) { WDS.setSchedule(buildList(null)); }
+  }
+  /* 调试：?sched=06:00,07:30,09:00,12:00,13:30,18:00,19:30（按默认顺序） */
+  var schedParam = params.get('sched');
+  if (schedParam) {
+    var sp = {};
+    schedParam.split(',').forEach(function (x, i) {
+      var p2 = x.split(':');
+      var d = WDS.DEFAULT_SCHEDULE[i];
+      if (d) sp[d.id] = (parseInt(p2[0], 10) || 0) * 60 + (parseInt(p2[1], 10) || 0);
+    });
+    try { applyStarts(sp); } catch (e) {}
+  }
+
   var state = WDS.initialState();
   var lensX = state.lensTarget;
   var dragging = false;
@@ -87,15 +139,18 @@
   var nodeEls = [];
   function buildNodes() {
     nodesEl.innerHTML = '';
-    WDS.SCENES.forEach(function (sc, i) {
+    nodeEls = [];
+    WDS.getSchedule().stages.forEach(function (st, i) {
       var b = document.createElement('button');
       b.className = 'node';
       b.type = 'button';
-      b.textContent = sc.tab;
-      b.addEventListener('click', function () { jumpToScene(i); });
+      b.innerHTML = '<b>' + st.name + '</b><i>' + WDS.clockText(st.from) + '</i>';
+      b.title = st.name + ' · ' + WDS.clockText(st.from) + ' - ' + WDS.clockText(st.to);
+      b.addEventListener('click', function () { jumpToStage(i); });
       nodesEl.appendChild(b);
       nodeEls.push(b);
     });
+    last.stageIndex = -1;
   }
 
   /* 给定分钟数反解 t（曲线单调递增，二分即可） */
@@ -104,9 +159,11 @@
     return ((min % 1440) + 1440) % 1440 / 1440;
   }
 
-  function jumpToScene(i) {
-    var sc = WDS.SCENES[i];
-    state.t = tFromMinutes(sc.from + 0.15);
+  function jumpToStage(i) {
+    var st = WDS.getSchedule().stages[i];
+    if (!st) return;
+    /* 跳到阶段正中间：那时主角正好在镜子中央（舞台边缘会被镜沿切到） */
+    state.t = tFromMinutes((st.from + st.to) / 2);
     WDS.update(state);
     lensX = state.lensTarget;
     syncDom();
@@ -124,24 +181,25 @@
       vTime.textContent = state.clockText;
       last.time = state.clockText;
     }
-    if (last.scene !== sc.id) {
-      vScene.textContent = sc.name;
-      last.scene = sc.id;
+    var sceneLabel = state.stageName + ' · ' + sc.name;
+    if (last.scene !== sceneLabel) {
+      vScene.textContent = sceneLabel;
+      last.scene = sceneLabel;
     }
     if (last.lens !== state.lensText) {
       vLens.textContent = state.lensText;
       last.lens = state.lensText;
     }
-    var span = WDS.sceneSpan(state);
+    var span = WDS.stageSpan(state.minutes);
     if (last.span !== span) {
       vSpan.textContent = span;
       last.span = span;
     }
-    if (last.sceneIndex !== state.sceneIndex) {
+    if (last.stageIndex !== state.stageIndex) {
       nodeEls.forEach(function (el, i) {
-        el.classList.toggle('is-active', i === state.sceneIndex);
+        el.classList.toggle('is-active', i === state.stageIndex);
       });
-      last.sceneIndex = state.sceneIndex;
+      last.stageIndex = state.stageIndex;
     }
   }
 
@@ -233,6 +291,89 @@
     prevTs = 0;
   });
 
+  /* ---------------- 阶段时间面板 ---------------- */
+  var btnSched = document.getElementById('btn-sched');
+  var sheet = document.getElementById('sheet-sched');
+  var rowsEl = document.getElementById('sched-rows');
+  var errEl = document.getElementById('sched-err');
+
+  function fmtClock(mins) {
+    var m = ((Math.round(mins) % 1440) + 1440) % 1440;
+    var h = Math.floor(m / 60), mm = m % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  function renderSchedRows() {
+    var sch = WDS.getSchedule();
+    rowsEl.innerHTML = '';
+    sch.stages.forEach(function (st) {
+      var row = document.createElement('div');
+      row.className = 'srow';
+
+      var name = document.createElement('span');
+      name.className = 'sname';
+      name.textContent = st.name;
+
+      var inp = document.createElement('input');
+      inp.type = 'time';
+      inp.value = fmtClock(st.from + sch.dayStart);
+      inp.dataset.id = st.id;
+      inp.addEventListener('change', commitSched);
+
+      var end = document.createElement('span');
+      end.className = 'send';
+      end.textContent = '→ ' + fmtClock(st.to + sch.dayStart);
+
+      row.appendChild(name);
+      row.appendChild(inp);
+      row.appendChild(end);
+      rowsEl.appendChild(row);
+    });
+  }
+
+  function commitSched() {
+    var next = {};
+    var inputs = rowsEl.querySelectorAll('input[type="time"]');
+    for (var i = 0; i < inputs.length; i++) {
+      var v = inputs[i].value;
+      if (!v) return;
+      var p2 = v.split(':');
+      next[inputs[i].dataset.id] = (parseInt(p2[0], 10) || 0) * 60 + (parseInt(p2[1], 10) || 0);
+    }
+    try {
+      applyStarts(next);
+      writeStored(WDS.scheduleConfig());
+      buildNodes();
+      renderSchedRows();
+      errEl.textContent = '';
+      syncDom();
+    } catch (e) {
+      renderSchedRows();                 /* 输入退回表里的真值 */
+      errEl.textContent = e.message + '，已保留原来的时间';
+    }
+  }
+
+  function openSched(open) {
+    sheet.hidden = !open;
+    btnSched.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btnSched.classList.toggle('is-on', open);
+    if (open) renderSchedRows();
+  }
+
+  btnSched.addEventListener('click', function () { openSched(sheet.hidden); });
+  document.getElementById('btn-sched-done').addEventListener('click', function () { openSched(false); });
+  document.getElementById('btn-sched-reset').addEventListener('click', function () {
+    try { localStorage.removeItem(SCHED_KEY); } catch (e) {}
+    applyStarts(null);
+    buildNodes();
+    renderSchedRows();
+    errEl.textContent = '';
+    syncDom();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !sheet.hidden) openSched(false);
+  });
+
   /* ---------------- 生命期 ---------------- */
   window.addEventListener('resize', function () {
     layout();
@@ -250,10 +391,14 @@
   /* ---------------- 启动 ---------------- */
   layout();
   buildNodes();
+  renderSchedRows();
   syncDom();
   btnLoop.querySelector('span').textContent = state.playing ? '暂停循环' : '继续循环';
   btnLoop.classList.toggle('is-off', !state.playing);
   raf = requestAnimationFrame(frame);
+
+  /* 调试：?panel=1 直接打开阶段时间面板（headless 截图用） */
+  if (params.get('panel') === '1') openSched(true);
 
   /* 调试入口：?debug=1 在控制台暴露引擎 */
   if (params.get('debug') === '1') window.__wds = { state: state, renderer: renderer };
