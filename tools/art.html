@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>场景预览 · 美术调试</title>
+<style>
+  body { margin: 0; background: #1b1b1e; color: #ddd; font: 12px/1.6 -apple-system, "PingFang SC", sans-serif; padding: 18px; }
+  .row { margin-bottom: 18px; }
+  .cap { opacity: .6; margin-bottom: 4px; letter-spacing: .06em; }
+  canvas { display: block; width: 816px; height: 240px; image-rendering: pixelated; border-radius: 8px; }
+  .pill { display: inline-block; padding: 1px 6px; border: 1px solid #444; border-radius: 99px; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script src="../engine.js"></script>
+<script>
+var Z = 6;                       /* 放大倍率 */
+var CW = WDS.LW * Z, CH = WDS.LH * Z;
+var renderer = WDS.createRenderer({
+  makeCanvas: function (w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+});
+var out = document.getElementById('out');
+WDS.SCENES.forEach(function (sc, i) {
+  var row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = '<div class="cap"><span class="pill">' + sc.tab + '</span> '
+    + sc.name + ' · ' + sc.id + ' · 段长 ' + (sc.to - sc.from) + ' 分钟</div>';
+  var cv = document.createElement('canvas');
+  cv.width = CW * 2; cv.height = CH * 2;
+  cv.style.width = CW + 'px'; cv.style.height = CH + 'px';
+  row.appendChild(cv);
+  out.appendChild(row);
+
+  var g = cv.getContext('2d');
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  g.imageSmoothingEnabled = false;
+
+  var s = WDS.initialState();
+  s.t = 0; s.sceneIndex = i;
+  s.minutes = sc.from + (sc.to - sc.from) * 0.35;
+  s.sceneIndex = i;
+  s.clockText = WDS.clockText(s.minutes);
+  s.lensX = (function () {
+    var tr = sc.track, u = 0.35;
+    for (var j = 1; j < tr.length; j++) {
+      if (u <= tr[j][0]) { var a = tr[j - 1], b = tr[j]; return a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]); }
+    }
+    return tr[tr.length - 1][1];
+  })();
+  s.lensR = WDS.LENS_R;
+  s.theme = sc.theme;
+  renderer.draw(g, s, { x: 0, y: 0, w: CW, h: CH });
+});
+</script>
+</body>
+</html>

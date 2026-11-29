@@ -1,0 +1,45 @@
+schema: spec-driven
+
+context: |
+  WorkdaySwitch 是一个纯前端的「打工人一天」像素胶囊演示，最终形态是手机网页桌宠。
+  - 核心视觉：胶囊舞台（横向药丸容器）+ 玻璃球透镜。镜外是去色的日常，镜内是鲜活的色彩。
+  - 叙事：24 小时压缩成约 39 秒的循环，五个场景（公寓晨光 / 早高峰地铁 / 办公室日光 / 晚高峰地铁 / 跨夜梦境）硬切推进。
+  - 时间参考：`docs/analysis/video-frame-analysis.md` 是从参考视频逐帧量出来的观察记录，几何、调色、节奏都以它为准。
+  - 技术路线：单个 HTML + CSS + JS，零构建、零第三方库、零外部图片与音频文件；像素场景由代码在低分辨率离屏 canvas 上绘制后最近邻放大。
+  - 目标环境：现代移动浏览器（iOS Safari 16+ / Chrome 110+），桌面浏览器同源兼容；触摸与鼠标统一按 Pointer Events 处理。
+  - 双壳架构：`engine`（时间轴 + 场景 + 透镜，纯逻辑无 DOM）+ `shell`（演示页壳 / 桌宠壳）。本期只做演示页壳，但引擎必须能被桌宠壳直接复用。
+  - 文档与注释使用中文；代码标识符使用英文。
+  - 所有需求先建 OpenSpec 变更，再实现；不允许只改代码或文档而不留变更记录。
+
+rules:
+  proposal:
+    - 每个需求都必须有 proposal，写明 Why、改什么、涉及能力、影响与非目标
+    - 必须写清本期做多少、哪些明确推后（尤其是桌宠形态）
+    - 不允许在未建立 OpenSpec 变更的情况下直接开始实现
+  design:
+    - 几何、配色、节奏这类可量化参数必须写成表，并标注是「实测」还是「估计」
+    - 必须写清渲染分层、每层的混合模式与滤镜，以及为什么这样分层
+    - 必须写清移动端性能预算、降级路径与可回退开关
+    - 必须写清像素场景的数据格式（不用外部图片时如何描述场景）
+  tasks:
+    - 任务必须可勾选，覆盖实现、验证与归档
+    - 每个阶段必须有可独立关闭的开关或回退路径
+    - 归档时全部任务应已完成；未完成项必须写明原因
+  spec:
+    - 能力名使用小写短横线，例如 capsule-stage、glass-lens、day-cycle
+    - 需求使用 SHALL / MUST / SHOULD，场景用 WHEN / THEN / AND
+    - 不得把未验证的推断写成已实现；无法量化的写「可调参数」而不是硬编码结论
+  archive:
+    - 归档到 openspec/changes/archive/YYYY-MM-DD-<change-id>/
+    - 同步更新 openspec/specs/<capability>/spec.md 与 openspec/specs/README.md 计数
+
+operations:
+  apply:
+    guidance:
+      - 先确认 proposal 与 spec delta，再开始实现
+      - 先做静态单场景 + 玻璃球（静帧能看），再做时间轴与硬切，最后做外壳与打磨
+      - 每一阶段保持 `?stage=static|cycle|full` 开关可回退到上一个稳定形态
+  archive:
+    guidance:
+      - 归档前跑一遍 `docs/analysis/` 里的对照清单，确认视觉与参考一致
+      - 归档后把稳定能力合并进 openspec/specs/

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ece8e1">
+<title>WORKDAY SWITCH · 打工人的一天</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="light">
+
+<main class="app">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span class="brand-name">SUPERPATAFLY</span>
+  </div>
+
+  <h1 class="title">WORKDAY SWITCH · 打工人的一天</h1>
+
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="打工人一天：拖动玻璃球推进时间"></canvas>
+  </div>
+
+  <nav class="nodes" id="nodes" aria-label="一天里的五个片段"></nav>
+
+  <section class="grid">
+    <div class="cell">
+      <span class="label">时间 <b>TIME</b></span>
+      <span class="value" id="v-time">07:30</span>
+    </div>
+    <div class="cell">
+      <span class="label">场景 <b>SCENE</b></span>
+      <span class="value" id="v-scene">公寓晨光</span>
+    </div>
+    <div class="cell">
+      <span class="label">镜中透视 <b>LENS</b></span>
+      <span class="value" id="v-lens">闹钟轰鸣 · SMF 唤醒</span>
+    </div>
+    <div class="cell">
+      <span class="label">时段 <b>SPAN</b></span>
+      <span class="value" id="v-span">07:30 - 08:15</span>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button class="pill" id="btn-loop" type="button">
+      <i class="dot dot-warm"></i><span>暂停循环</span>
+    </button>
+  </div>
+
+  <p class="hint">拖动透明玻璃球推进时间 · 镜外是褪色日常，镜内显露鲜活色彩与<br>SuperMataFly 守护彩蛋</p>
+  <p class="tail">SUPERPATAFLY · INTERACTIVE PIXEL EDITION</p>
+</main>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
