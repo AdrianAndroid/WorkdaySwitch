@@ -57,6 +57,7 @@ var LIFE = {
 - `from` / `to`：**一天里的绝对分钟**，与 `SCENES[].from/to`、`CURVE`（已删）以后的任何时间量同一坐标系。写成"场景内偏移"会随场景段长度变化而错位，禁止。
 - `pose`：姿势 id，对应 `drawPose` 的一个分支。
 - `x`：主角在该时段的世界横坐标（逻辑格）。
+- `x2`（可选）：段末的横坐标，给了就在段内线性走过去（`actorX()`），用于"从门口走到工位"这类小范围位移。
 
 **选取规则**：`lifeAt(sceneId, minutes)` 线性查找区间 `[from, to)`；越界返回最后一个块。因为时刻带首尾相接，任一分钟都能取到块。
 
@@ -87,7 +88,9 @@ var LIFE = {
 
 - **8fps**（用户拍板）：`frameIndex = floor(animClock · 8) % POSE_FRAMES[pose]`。
 - `animClock` 是**真实秒数**，由 `app.js` 每帧用 `dt` 累加；**不能用时间轴 t**——一轮 90 秒时 `t·90` 恰好等速，但一旦改 `DAY_SECONDS` 动作就跟着变快变慢，语义错误。
-- 现状每套 2–4 帧（`sitType` 4、`sitPhone` 4、`sitStretch` 4、`sitSleep` 4、`sitBed`/`lieBed`/`strap`/`stand` 2）。目标是 6–8 帧，见 `tasks.md`。
+- 帧数：`sitType / sitStretch / sitPhone / sitSleep / strap / walk` 各 8 帧，`sitBed / lieBed / stand` 各 6 帧。
+- 逐帧差异用查表 `FT`（不用正弦）：`type` 是两手 0/1/2 三档高度的反相起落，`stretch` 是 0→3→0 的完整伸懒腰，`sleep` 的 Zzz 三点相位错开，`strap` 是车厢左右晃 1px，`walk` 是四拍步态重复两遍。
+- 手画在桌沿之上：`sitType` 的两只手由 `LIFE_PROPS.office` 在桌面之后绘制，画在人身上会糊成胸口一条。
 
 ### 5.2 姿势清单
 
@@ -104,9 +107,13 @@ var LIFE = {
 
 画法约定：14 高、10 宽的像素画，脚/臀落在 `ACTOR_FY[sceneId]`；手臂用 1px `dark` 描边（同 `cloth` 色会糊成一块），手部用 `skin` 1–2px 点。
 
-### 5.3 动作交界
+### 5.3 动作交界：0.28 秒交叉淡化
 
-现在时刻带交界是**硬切**（用户在 7 条决策里接受"随时段变动作"，未要求过渡）。`sitStretch`、`sitPhone` 这类短动作 30–60 分钟一段，在 90 秒一轮里约 2–4 秒，肉眼可见。若以后觉得跳，做法是相邻块交叠 2–3 格或用 0.2 秒淡入淡出，不要加中间动作。
+同一场景内动作切换时，同时画上一套与当前套 sprite，`globalAlpha` 按 `(clock - switchClock)/0.28` 互补，0.28 秒内完成过渡；换场景仍是硬切（场景硬切是设计意图）。
+
+- 过渡只在"场景 + 姿势 + x"这个 key 变化时触发，帧号推进不触发。
+- 暂停或 `?t=` 定点截图时不做淡化（动画时钟不前进，等 fade 会永远停在第 0 帧）——判据是 `s.playing === false`。
+- 上一套姿势的帧号沿用当前 clock，`drawPose` 内部自行取模，帧数不同也不会越界。
 
 ## 6. 渲染管线
 

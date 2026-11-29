@@ -148,8 +148,28 @@
 
   /* 每套动作的帧数，按 8fps 播 */
   var POSE_FRAMES = {
-    sitBed: 2, lieBed: 2, strap: 2, walk: 4, stand: 2,
-    sitType: 4, sitPhone: 4, sitStretch: 4, sitSleep: 4
+    sitBed: 6, lieBed: 6, strap: 8, walk: 8, stand: 6,
+    sitType: 8, sitPhone: 8, sitStretch: 8, sitSleep: 8
+  };
+
+  /* 帧表：每套动作的逐帧偏移。用查表而不是正弦——1px 精度下手调才看得见差别 */
+  var FT = {
+    /* 敲键盘：两手在 0/1/2 三档高度反相起落（0=按下被桌面挡住，2=抬起可见） */
+    type:    { L: [0, 1, 2, 1, 0, 1, 2, 1], R: [2, 1, 0, 1, 2, 1, 0, 1] },
+    /* 伸腰：0→3 抬起、停两帧、再放下，8 帧一次完整伸懒腰 */
+    stretch: { up: [0, 1, 2, 3, 3, 2, 1, 0] },
+    /* 摸鱼：拇指上下滑、头跟着点两下，屏幕亮度两档 */
+    phone:   { thumb: [0, 0, 1, 1, 0, 0, 1, 1], nod: [0, 0, 1, 1, 0, 0, 0, 0] },
+    /* 犯困：呼吸起伏，Zzz 三点相位错开 */
+    sleep:   { breathe: [0, 0, 0, 1, 1, 1, 1, 0] },
+    /* 床上坐着：呼吸三下 + 后两帧歪头 */
+    bed:     { breathe: [0, 0, 0, 1, 1, 0], tilt: [0, 0, 0, 0, 1, 1] },
+    /* 躺平：只有被子起伏 */
+    lie:     { breathe: [0, 0, 1, 1, 0, 0] },
+    /* 车厢吊环：列车行进带来的左右晃 1px */
+    strap:   { sway: [0, 0, 1, 1, 0, 0, -1, -1] },
+    /* 走路：四拍步态重复两遍 */
+    walk:    { step: [0, 1, 2, 1, 0, 1, 2, 1] }
   };
 
   /* 生活层时刻带：分钟区间 → 姿势。区间是"一天里的绝对分钟"，与场景段同一坐标系 */
@@ -161,7 +181,7 @@
       { from: 45, to: 120, pose: 'strap', x: 25 }
     ],
     office: [
-      { from: 120, to: 150, pose: 'walk', x: 44 },        /* 09:30 到岗 */
+      { from: 120, to: 150, pose: 'walk', x: 32, x2: 44 }, /* 09:30 从门口走到工位 */
       { from: 150, to: 300, pose: 'sitType', x: 44 },     /* 10:00 开工 */
       { from: 300, to: 330, pose: 'sitStretch', x: 44 },  /* 12:30 伸腰 */
       { from: 330, to: 420, pose: 'sitType', x: 44 },
@@ -188,85 +208,114 @@
     return list[list.length - 1];
   }
 
+  /* 时刻带里的横坐标：给了 x2 就在段内线性走过去（走路段用） */
+  function actorX(act, minutes) {
+    if (act.x2 == null) return act.x;
+    var span = (act.to - act.from) || 1;
+    var k = (minutes - act.from) / span;
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    return act.x + (act.x2 - act.x) * k;
+  }
+
   /* 主角像素画：10 宽，脚底落在 fy。pose 决定剪影，f 是 8fps 的帧序号 */
   function drawPose(g, x, fy, P, pose, f) {
     x = Math.round(x);
     var skin = P.skin || '#f2b183', cloth = P.cloth || '#3f6fa8';
     var dark = P.dark || '#1d1f26', acc = P.accent || '#f5d34a';
-    var t = f || 0;
+    var N = POSE_FRAMES[pose] || 2;
+    var t = ((f || 0) % N + N) % N;
     function R(dx, dy, w, h, c) { g.fillStyle = c; g.fillRect(x + dx, fy + dy, w, h); }
 
+    /* ---- 站姿系列：站 / 抓吊环 / 走 ---- */
     if (pose === 'strap' || pose === 'stand' || pose === 'walk') {
       var y0 = -14;
-      R(2, y0, 6, 5, dark);              /* 头发 */
-      R(2, y0 - 1, 4, 1, acc);           /* 帽檐 */
-      R(3, y0 + 2, 4, 3, skin);          /* 脸 */
-      R(6, y0 + 3, 1, 1, dark);          /* 眼 */
-      R(1, y0 + 5, 8, 6, cloth);         /* 上身 */
-      R(3, y0 + 7, 4, 1, acc);           /* 胸前条 */
+      var sway = (pose === 'strap') ? FT.strap.sway[t] : 0;
+      var step = (pose === 'walk') ? FT.walk.step[t] : 0;
+      var bobY = (pose === 'walk' && step === 2) ? -1 : 0;    /* 迈步时整个人抬一格 */
+      var armL = 0, armR = 0;
+      if (pose === 'walk') { armL = step === 1 ? 1 : 0; armR = step === 2 ? 1 : 0; }
+
+      R(2 + sway, y0 + bobY, 6, 5, dark);           /* 头发 */
+      R(2 + sway, y0 - 1 + bobY, 4, 1, acc);        /* 帽檐 */
+      R(3 + sway, y0 + 2 + bobY, 4, 3, skin);       /* 脸 */
+      R(6 + sway, y0 + 3 + bobY, 1, 1, dark);       /* 眼 */
+      R(1, y0 + 5 + bobY, 8, 6, cloth);             /* 上身 */
+      R(3, y0 + 7 + bobY, 4, 1, acc);               /* 胸前条 */
+
       if (pose === 'strap') {
-        R(8, y0 + 1, 1, 5, cloth);       /* 上举抓吊环 */
-        R(8, y0 - 1, 2, 1, skin);
-        R(0, y0 + 6, 1, 4, dark);
+        R(8 + sway, y0 + 1 + bobY, 1, 5, cloth);    /* 上举抓吊环 */
+        R(8 + sway, y0 - 2 + bobY, 2, 2, skin);
+        R(0 + sway, y0 + 6 + bobY, 1, 4, dark);
+      } else if (pose === 'walk') {
+        R(0, y0 + 6 + bobY + armL, 1, 4, dark);     /* 手臂前后摆 */
+        R(9, y0 + 6 + bobY + armR, 1, 4, dark);
       } else {
-        R(0, y0 + 6, 1, 4, dark);
-        R(9, y0 + 6, 1, 4, dark);
+        R(0, y0 + 6 + bobY, 1, 4, dark);
+        R(9, y0 + 6 + bobY, 1, 4, dark);
       }
-      var step = 0;
-      if (pose === 'walk') step = (t % 4 < 2) ? 0 : 1;
-      R(2, y0 + 11, 2, 3 - step, dark);
-      R(6, y0 + 11, 2, 3 + step, dark);
+
+      /* 腿：walk 用两档长短交替走出步幅 */
+      var legL = (pose === 'walk' && step === 1) ? 1 : 0;
+      var legR = (pose === 'walk' && step === 2) ? 1 : 0;
+      R(2, y0 + 11 + bobY, 2, 3 - legL, dark);
+      R(6, y0 + 11 + bobY, 2, 3 - legR, dark);
       return;
     }
 
+    /* ---- 躺姿：只有头露出被子 ---- */
     if (pose === 'lieBed') {
-      R(-1, -12, 7, 5, dark);            /* 侧躺：头枕在枕头上 */
-      R(0, -10, 4, 3, skin);
-      R(3, -9, 1, 1, dark);              /* 闭着的眼 */
-      R(4, -6, 6, 3, cloth);             /* 肩膀露在被外 */
+      var lb = FT.lie.breathe[t];
+      R(-1, -12 + lb, 7, 5, dark);                  /* 头枕在枕头上 */
+      R(0, -10 + lb, 4, 3, skin);
+      R(3, -9 + lb, 1, 1, dark);                    /* 闭着的眼 */
+      R(4, -6, 6, 3, cloth);                        /* 肩膀露在被外 */
       return;
     }
 
-    /* 坐姿系列 */
+    /* ---- 坐姿系列 ---- */
     var hd = (pose === 'sitSleep') ? 4 : 0;
     var hx = (pose === 'sitSleep') ? 1 : 0;
-    R(2 + hx, -12 + hd, 6, 4, dark);
-    R(2 + hx, -13 + hd, 4, 1, acc);
-    R(3 + hx, -10 + hd, 4, 3, skin);
-    R(6 + hx, -9 + hd, 1, 1, dark);
-    R(1, -7, 8, 7, cloth);
-    R(3, -5, 4, 1, acc);
-    R(1, 0, 8, 1, dark);                 /* 大腿线 */
+    if (pose === 'sitBed') hd += FT.bed.breathe[t];
+    if (pose === 'sitSleep') hd += FT.sleep.breathe[t];
+    if (pose === 'sitStretch' && FT.stretch.up[t] >= 2) hd -= 1;   /* 伸腰时头跟着抬 */
+    if (pose === 'sitPhone') hd += FT.phone.nod[t];
+    if (pose === 'sitBed') hx += (FT.bed.tilt[t] ? 1 : 0);
+
+    R(2 + hx, -12 + hd, 6, 4, dark);                /* 头发 */
+    R(2 + hx, -13 + hd, 4, 1, acc);                 /* 帽檐 */
+    R(3 + hx, -10 + hd, 4, 3, skin);                /* 脸 */
+    R(6 + hx, -9 + hd, 1, 1, dark);                 /* 眼 */
+    R(1, -7, 8, 7, cloth);                          /* 上身 */
+    R(3, -5, 4, 1, acc);                            /* 胸前条 */
+    R(1, 0, 8, 1, dark);                            /* 大腿线 */
 
     if (pose === 'sitType') {
-      /* 两手在桌面上交替敲：1px 深色臂 + 皮肤色指尖 */
-      var bob = (t % 4 < 2) ? 0 : 1;
+      /* 手臂在身侧；两只手由 LIFE_PROPS.office 画在桌沿之上（否则糊在胸口） */
       R(0, -7, 1, 4, dark);
       R(9, -7, 1, 4, dark);
-      R(1, -4 + bob, 3, 1, skin);        /* 左手按在桌面 */
-      R(6, -4 - bob, 3, 1, skin);        /* 右手抬起一格再落下 */
     } else if (pose === 'sitPhone') {
-      R(0, -7, 1, 4, dark);              /* 左手垂着 */
-      R(9, -10, 1, 7, dark);             /* 右上臂抬起 */
-      R(7, -11, 2, 1, skin);             /* 手 */
-      R(6, -13, 2, 3, dark);             /* 手机举在脸侧 */
-      R(6, -13, 2, 1, (t % 4 < 2) ? 'rgba(255,255,255,0.70)' : 'rgba(255,255,255,0.30)');
+      R(0, -7, 1, 4, dark);                         /* 左手垂着 */
+      R(9, -10, 1, 7, dark);                        /* 右上臂抬起 */
+      R(7, -11 - FT.phone.thumb[t], 2, 1, skin);    /* 拇指上下滑 */
+      R(5, -13, 2, 4, dark);                        /* 手机举在脸侧 */
+      R(5, -13, 2, 1, (t < 4) ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.32)');
     } else if (pose === 'sitSleep') {
       R(0, -5, 1, 2, dark);
       R(9, -4, 1, 3, dark);
-      R(1, -4, 8, 1, dark);              /* 两臂叠在桌面 */
+      R(1, -4, 8, 1, dark);                         /* 两臂叠在桌面 */
       R(5, -4, 3, 1, skin);
-      for (var i = 0; i < 3; i++) {      /* Zzz 逐格上飘 */
-        var ph = (t + i * 2) % 8;
-        R(9 + (i % 2), -14 - (ph > 3 ? 1 : 0) - i, 1, 1, 'rgba(255,255,255,0.5)');
+      for (var i = 0; i < 3; i++) {                 /* Zzz：三点相位错开往上飘 */
+        var ph = (t + i * 2.7) % 8;
+        var zy = -13 - Math.floor(ph / 2);
+        R(8 + (i & 1), zy - i, 1, 1, 'rgba(255,255,255,' + (0.5 - i * 0.12).toFixed(2) + ')');
       }
     } else if (pose === 'sitStretch') {
-      var up = (t % 4 < 2) ? 0 : 1;      /* 伸腰：两臂举过头顶 */
+      var up = FT.stretch.up[t];                    /* 0→3→0 一次完整伸懒腰 */
       R(0, -13 - up, 1, 7, dark);
       R(9, -13 - up, 1, 7, dark);
       R(0, -14 - up, 2, 1, skin);
       R(8, -14 - up, 2, 1, skin);
-    } else {                             /* sitBed：安静坐着 */
+    } else {                                        /* sitBed：安静坐着，只有呼吸和歪头 */
       R(0, -6, 1, 4, dark);
       R(9, -6, 1, 4, dark);
     }
@@ -274,32 +323,44 @@
 
   /* 生活层附加物：被子、影子、桌面小物（世界坐标，与街景同画布） */
   var LIFE_PROPS = {
-    morning: function (g, P, act) {
-      var bx = Math.round(act.x) - 4;
-      g.fillStyle = P.blanket;   g.fillRect(bx, 23, 10, 3);
-      g.fillStyle = '#a8c6d6';   g.fillRect(bx, 23, 10, 1);
+    /* 被子跟着人走，并跟着呼吸起伏一格 */
+    morning: function (g, P, act, ax, f) {
+      var bx = Math.round(ax) - 4;
+      var br = FT.bed.breathe[((f || 0) % 6 + 6) % 6] ? 1 : 0;
+      g.fillStyle = P.blanket;   g.fillRect(bx, 23 - br, 10, 3 + br);
+      g.fillStyle = '#a8c6d6';   g.fillRect(bx, 23 - br, 10, 1);
       g.fillStyle = '#6a8fa5';   g.fillRect(bx, 26, 10, 1);
     },
-    night: function (g, P, act) {
+    night: function (g, P, act, ax, f) {
       var lying = act.pose === 'lieBed';
-      var bx = Math.round(act.x) - (lying ? 2 : 5);
+      var bx = Math.round(ax) - (lying ? 2 : 5);
       var bw = lying ? 18 : 10;
-      g.fillStyle = P.sheet;     g.fillRect(bx, 21, bw, 5);
-      g.fillStyle = P.inner;     g.fillRect(bx, 21, bw, 1);
+      var br = lying ? (FT.lie.breathe[((f || 0) % 6 + 6) % 6] ? 1 : 0) : 0;
+      g.fillStyle = P.sheet;     g.fillRect(bx, 21 - br, bw, 5 + br);
+      g.fillStyle = P.inner;     g.fillRect(bx, 21 - br, bw, 1);
       g.fillStyle = '#3a3b46';   g.fillRect(bx, 26, bw, 1);
       if (lying) {               /* 被子下的身体起伏 */
-        g.fillStyle = P.pillow;  g.fillRect(bx + 5, 20, 10, 2);
+        g.fillStyle = P.pillow;  g.fillRect(bx + 5, 20 - br, 10, 2);
       }
     },
-    metroAM: function (g) { g.fillStyle = '#3a4149'; g.fillRect(21, 27, 8, 1); },
-    metroPM: function (g) { g.fillStyle = '#0e1015'; g.fillRect(67, 27, 8, 1); },
-    office: function (g, P, act) {
-      /* 桌面重新压一层到主角身上：街景那一层在 sprite 下面，不压就"浮在过道里" */
-      var ax = Math.round(act.x);
-      g.fillStyle = P.desk;    g.fillRect(ax - 7, 22, 22, 3);
-      g.fillStyle = P.deskTop; g.fillRect(ax - 7, 22, 22, 1);
-      g.fillStyle = P.mug;     g.fillRect(ax + 9, 21, 2, 2);   /* 杯子在桌沿 */
-      g.fillStyle = '#f1e6d2'; g.fillRect(ax - 7, 20, 2, 1);   /* 便签 */
+    metroAM: function (g, P, act, ax) { g.fillStyle = '#3a4149'; g.fillRect(Math.round(ax) - 4, 27, 8, 1); },
+    metroPM: function (g, P, act, ax) { g.fillStyle = '#0e1015'; g.fillRect(Math.round(ax) - 4, 27, 8, 1); },
+    office: function (g, P, act, ax, f) {
+      /* 桌面重新压一层到主角身上：街景那一层在 sprite 下面，不压就"浮在过道里"。
+         走路时人在过道（不在桌前），不压。 */
+      if (act.pose === 'walk') return;
+      var px = Math.round(ax);
+      g.fillStyle = P.desk;    g.fillRect(px - 7, 22, 22, 3);
+      g.fillStyle = P.deskTop; g.fillRect(px - 7, 22, 22, 1);
+      g.fillStyle = '#f1e6d2'; g.fillRect(px - 7, 20, 2, 1);   /* 便签 */
+
+      /* 敲键盘的两只手压在桌沿之上：0 档埋到桌面以下（看不见），2 档抬到桌沿以上 */
+      if (act.pose === 'sitType') {
+        var k = ((f || 0) % 8 + 8) % 8;
+        var hl = FT.type.L[k], hr = FT.type.R[k];
+        if (hl > 0) { g.fillStyle = P.skin; g.fillRect(px + 1, 22 - hl, 2, 1); }
+        if (hr > 0) { g.fillStyle = P.skin; g.fillRect(px + 7, 22 - hr, 2, 1); }
+      }
     }
   };
 
@@ -816,7 +877,8 @@
 
     var cache = {};
     var ring = null;
-    var lifeCache = {};   /* scene|pose|frame → 生活层 sprite（透明底） */
+    var lifeCache = {};   /* scene|pose|x|frame → 生活层 sprite（透明底） */
+    var lifeState = { key: '', pose: '', ax: 0, prev: null, switchClock: 0 };  /* 动作交叉淡化用 */
 
     function ensure(scene) {
       if (cache[scene.id]) return cache[scene.id];
@@ -833,17 +895,18 @@
     }
 
     /* 生活层 sprite：只画主角与随身陈设，透明底，按场景调色 */
-    function ensureLife(scene, act, f) {
-      var key = scene.id + '|' + act.pose + '|' + f;
+    function ensureLife(scene, pose, ax, f) {
+      var key = scene.id + '|' + pose + '|' + ax + '|' + f;
       if (lifeCache[key]) return lifeCache[key];
       var color = makeCanvas(LW, LH);
       var g = ctxOf(color);
       g.imageSmoothingEnabled = false;
       var P = PAL[scene.id] || PAL.office || {};
       var fy = ACTOR_FY[scene.id] != null ? ACTOR_FY[scene.id] : 26;
-      drawPose(g, act.x, fy, P, act.pose, f);
+      var act = { pose: pose, x: ax };
+      drawPose(g, ax, fy, P, pose, f);
       var props = LIFE_PROPS[scene.id];
-      if (props) props(g, P, act);
+      if (props) props(g, P, act, ax, f);
       var tone = scene.theme === 'light' ? 0.87 : (scene.theme === 'dusk' ? 0.92 : 1);
       var v = makeVariants(color, makeCanvas, ctxOf, tone);
       lifeCache[key] = v;
@@ -888,14 +951,40 @@
       /* Z4-b 生活层：主角 sprite 叠在同一放大坐标系里，8fps 逐帧 */
       var act = lifeAt(scene.id, s.minutes == null ? 0 : s.minutes);
       if (act) {
+        var mins = s.minutes == null ? 0 : s.minutes;
         var clock = s.animClock != null ? s.animClock : s.t * 90;
-        var frames = POSE_FRAMES[act.pose] || 2;
-        var fi = Math.floor(clock * 8) % frames;
-        var lv = ensureLife(scene, act, fi);
-        ctx.drawImage(
-          lv.vivid, 0, 0, LW, LH,
-          cx - (cx - box.x) * Z, cy - (cy - box.y) * Z, box.w * Z, box.h * Z
-        );
+        var ax = Math.round(actorX(act, mins));
+        var fi = Math.floor(clock * 8) % (POSE_FRAMES[act.pose] || 2);
+        var key = scene.id + '|' + act.pose + '|' + ax;
+
+        /* 动作切换做 0.28 秒交叉淡化；换场景是硬切，不淡 */
+        if (key !== lifeState.key) {
+          if (lifeState.key && lifeState.key.indexOf(scene.id + '|') === 0) {
+            lifeState.prev = { pose: lifeState.pose, ax: lifeState.ax };
+          } else {
+            lifeState.prev = null;
+          }
+          lifeState.key = key;
+          lifeState.pose = act.pose;
+          lifeState.ax = ax;
+          lifeState.switchClock = clock;
+        }
+        /* 暂停/定点截图时不淡化：动画时钟不前进，硬等 fade 会永远停在第 0 帧 */
+        var fade = (lifeState.prev && s.playing !== false) ? (clock - lifeState.switchClock) / 0.28 : 1;
+        if (fade >= 1) { fade = 1; lifeState.prev = null; }
+        if (fade < 0) fade = 0;
+
+        var lx = cx - (cx - box.x) * Z, ly = cy - (cy - box.y) * Z;
+        var lw = box.w * Z, lh = box.h * Z;
+        if (lifeState.prev) {
+          var pv = ensureLife(scene, lifeState.prev.pose, lifeState.prev.ax, fi);
+          ctx.globalAlpha = 1 - fade;
+          ctx.drawImage(pv.vivid, 0, 0, LW, LH, lx, ly, lw, lh);
+        }
+        var lv = ensureLife(scene, act.pose, ax, fi);
+        ctx.globalAlpha = fade;
+        ctx.drawImage(lv.vivid, 0, 0, LW, LH, lx, ly, lw, lh);
+        ctx.globalAlpha = 1;
       }
 
       ctx.globalCompositeOperation = 'lighter';
@@ -974,7 +1063,10 @@
 
     return {
       draw: draw,
-      invalidate: function () { cache = {}; ring = null; lifeCache = {}; },
+      invalidate: function () {
+        cache = {}; ring = null; lifeCache = {};
+        lifeState = { key: '', pose: '', ax: 0, prev: null, switchClock: 0 };
+      },
       lensHit: function (s, box, px, py) {
         var r = (s.lensR || LENS_R) * box.w;
         var cx = box.x + s.lensX * box.w;
@@ -989,6 +1081,6 @@
     LW: LW, LH: LH, SCENES: SCENES, LENS_R: LENS_R,
     minutesAt: minutesAt, update: update, initialState: initialState,
     clockText: clockText, sceneSpan: sceneSpan, createRenderer: createRenderer,
-    LIFE: LIFE, lifeAt: lifeAt, POSE_FRAMES: POSE_FRAMES, version: '0.5.0'
+    LIFE: LIFE, lifeAt: lifeAt, actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.6.0'
   };
 });

@@ -28,9 +28,9 @@
 - [x] `?clock=` 定点参数，用于逐帧验收
 - [x] 姿势：`sitBed / lieBed / strap / walk / sitType / sitStretch / sitPhone / sitSleep`
 - [x] 办公室动作状态机（120–660 分钟 8 段：到岗 → 敲键盘 → 伸腰 → 敲键盘 → 摸鱼 → 敲键盘 → 犯困 → 收尾）
-- [ ] 每套补齐到 6–8 帧（现状 2–4 帧；2 帧动作在 8fps 下像 4Hz 闪烁）
-- [ ] 走路/到岗的小范围位移（20–30 逻辑格），现状 `walk` 只是原地踏步
-- [ ] 时刻交界过渡（交叠 2–3 格或 0.2 秒淡入），现状硬切
+- [x] 每套补齐到 6–8 帧（`sitType/sitStretch/sitPhone/sitSleep/strap/walk` 8 帧，`sitBed/lieBed/stand` 6 帧；帧表 `FT`）
+- [x] 走路/到岗的小范围位移：时刻带加 `x2`，段内线性走过去；办公室 09:30–10:00 从 32 走到 44（`actorX()`）
+- [x] 时刻交界过渡：同场景内动作切换 0.28 秒交叉淡化（`lifeState.prev` + `globalAlpha`），换场景仍是硬切
 
 ## 4. 节奏
 

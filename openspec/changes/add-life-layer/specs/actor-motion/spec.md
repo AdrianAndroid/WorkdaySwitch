@@ -24,7 +24,20 @@
 #### Scenario: 帧数
 
 - **WHEN** 某姿势被启用
-- **THEN** 该姿势的帧表 MUST 提供 6–8 帧（当前 2–4 帧为已知未达标项，见 tasks §3）
+- **THEN** 该姿势的帧表 MUST 提供 6–8 帧（现状：`sitType/sitStretch/sitPhone/sitSleep/strap/walk` 8 帧，`sitBed/lieBed/stand` 6 帧）
+
+#### Scenario: 动作交界
+
+- **WHEN** 同一场景内分钟跨入另一个时刻带
+- **THEN** 两套姿势 MUST 在 0.28 秒内交叉淡化
+- **AND** 换场景 MUST 仍是硬切，不做淡化
+- **AND** 暂停或定点截图（`s.playing === false`）时 MUST 直接画当前套，不做淡化
+
+#### Scenario: 小范围位移
+
+- **WHEN** 时刻带带 `x2`
+- **THEN** 主角横坐标 MUST 在 `[from, to]` 内从 `x` 线性走到 `x2`
+- **AND** 位移 MUST NOT 改变球位与时间的映射
 
 ### Requirement: 生活层渲染缓存
 
