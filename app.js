@@ -95,13 +95,9 @@
   }
 
   /* 给定分钟数反解 t（曲线单调递增，二分即可） */
+  /* minutesAt 是匀速线性映射，反解就是一次除法 */
   function tFromMinutes(min) {
-    var lo = 0, hi = 1;
-    for (var i = 0; i < 28; i++) {
-      var mid = (lo + hi) / 2;
-      if (WDS.minutesAt(mid) < min) lo = mid; else hi = mid;
-    }
-    return (lo + hi) / 2;
+    return ((min % 1440) + 1440) % 1440 / 1440;
   }
 
   function jumpToScene(i) {
