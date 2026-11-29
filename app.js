@@ -316,15 +316,17 @@
 
       var name = document.createElement('span');
       name.className = 'sname';
-      name.textContent = st.name;
-
-      /* 最后一段绕回次日：给它挂个"跨夜"败子，结束钟点写成"次日 08:30"，
-         否则两行都显示 08:30，看不出这是一天里的哪一个 */
       var isLast = st === sch.stages[sch.stages.length - 1];
+      var nameText = document.createElement('span');
+      nameText.textContent = st.name;
+      name.appendChild(nameText);
+
+      /* 最后一段绕回次日：名称下面另起一行挂"跨夜"败子，结束钟点写"次日 08:30"，
+         否则两行都显示 08:30，看不出这是一天里的哪一个 */
       if (isLast) {
         var cross = document.createElement('em');
         cross.className = 'scross';
-        cross.textContent = '跨夜';
+        cross.textContent = '跨夜 · 结束于次日起床';
         name.appendChild(cross);
       }
 

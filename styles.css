@@ -317,7 +317,7 @@ body {
   border-top: 1px solid var(--line);
 }
 .srow:first-child { border-top: 0; }
-.sname { font-size: 12.5px; }
+.sname { font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
 .srow input[type="time"] {
   font: inherit;
   font-size: 12.5px;
@@ -334,12 +334,12 @@ body {
 .sname .scross {
   font-style: normal;
   font-size: 9.5px;
-  margin-left: 6px;
-  padding: 1px 5px;
+  align-self: flex-start;
+  padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--dim-2);
-  vertical-align: 1px;
+  letter-spacing: .02em;
 }
 .sheet-err { min-height: 15px; margin: 6px 0 0; font-size: 11.5px; color: #c0503c; }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 10px; padding-top: 4px; }
