@@ -13,6 +13,7 @@
   var stage = document.getElementById('stage');
   var cv = document.getElementById('cv');
   var nodesEl = document.getElementById('nodes');
+  var nodesNote = document.getElementById('nodes-note');
   var vTime = document.getElementById('v-time');
   var vScene = document.getElementById('v-scene');
   var vLens = document.getElementById('v-lens');
@@ -150,6 +151,15 @@
       nodesEl.appendChild(b);
       nodeEls.push(b);
     });
+
+    /* 节点条下面那行小字：最后一段绕到次日，光看节点条的钟点会以为跟开头撞了，
+       所以在这儿单独交代一次"跨夜 + 结束于次日起床" */
+    var sch2 = WDS.getSchedule();
+    var lastStage = sch2.stages[sch2.stages.length - 1];
+    nodesNote.innerHTML = '<em>跨夜</em><span>' + lastStage.name + ' ' +
+      WDS.clockText(lastStage.from) + ' → 次日 ' +
+      WDS.clockText(sch2.stages[0].from) + ' 起床</span>';
+    nodesNote.hidden = false;
     last.stageIndex = -1;
   }
 
@@ -316,19 +326,8 @@
 
       var name = document.createElement('span');
       name.className = 'sname';
+      name.textContent = st.name;
       var isLast = st === sch.stages[sch.stages.length - 1];
-      var nameText = document.createElement('span');
-      nameText.textContent = st.name;
-      name.appendChild(nameText);
-
-      /* 最后一段绕回次日：名称下面另起一行挂"跨夜"败子，结束钟点写"次日 08:30"，
-         否则两行都显示 08:30，看不出这是一天里的哪一个 */
-      if (isLast) {
-        var cross = document.createElement('em');
-        cross.className = 'scross';
-        cross.textContent = '跨夜 · 结束于次日起床';
-        name.appendChild(cross);
-      }
 
       var inp = document.createElement('input');
       inp.type = 'time';

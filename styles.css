@@ -148,6 +148,29 @@ body {
   border-radius: 999px;
 }
 
+/* ---------- 节点条下面那行跨夜说明 ---------- */
+.nodes-note {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 6px;
+  margin: -4px 0 10px;
+  padding-left: 3px;
+  font-size: 10.5px;
+  color: var(--dim-2);
+  letter-spacing: .01em;
+}
+.nodes-note[hidden] { display: none; }
+.nodes-note em {
+  font-style: normal;
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--dim-2);
+}
+
 /* ---------- 节点条 ---------- */
 .nodes {
   display: flex;
@@ -317,7 +340,7 @@ body {
   border-top: 1px solid var(--line);
 }
 .srow:first-child { border-top: 0; }
-.sname { font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+.sname { font-size: 12.5px; }
 .srow input[type="time"] {
   font: inherit;
   font-size: 12.5px;
@@ -331,16 +354,6 @@ body {
 }
 .srow input[type="time"]:focus { outline: none; border-color: var(--dim-2); }
 .send { font-size: 11px; color: var(--dim-2); font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
-.sname .scross {
-  font-style: normal;
-  font-size: 9.5px;
-  align-self: flex-start;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--dim-2);
-  letter-spacing: .02em;
-}
 .sheet-err { min-height: 15px; margin: 6px 0 0; font-size: 11.5px; color: #c0503c; }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 10px; padding-top: 4px; }
 .sheet-acts button {
