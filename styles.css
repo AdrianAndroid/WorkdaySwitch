@@ -148,27 +148,50 @@ body {
   border-radius: 999px;
 }
 
-/* ---------- 节点条下面那行跨夜说明 ---------- */
-.nodes-note {
+/* ---------- 跨夜通栏标签：横跨整行，点一下跳到那一段 ---------- */
+.cross-tag {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
+  gap: 7px;
   width: 100%;
-  gap: 6px;
-  margin: -4px 0 10px;
-  padding-left: 3px;
+  margin: -2px 0 10px;
+  padding: 6px 12px;
+  font: inherit;
   font-size: 10.5px;
   color: var(--dim-2);
   letter-spacing: .01em;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  position: relative;
+  transition: color .18s, border-color .18s, background-color .18s;
 }
-.nodes-note[hidden] { display: none; }
-.nodes-note em {
+.cross-tag[hidden] { display: none; }
+.cross-tag:hover { color: var(--fg); border-color: var(--dim-2); }
+.cross-tag em {
   font-style: normal;
   font-size: 9.5px;
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--dim-2);
+}
+.cross-tag i {
+  font-style: normal;
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--dim-2);
+  opacity: .7;
+}
+.cross-tag.is-active { color: var(--fg); border-color: var(--dim-2); }
+.cross-tag.is-active em {
+  background: var(--node-active-bg);
+  color: var(--node-active-fg);
+  border-color: var(--node-active-bg);
 }
 
 /* ---------- 节点条 ---------- */

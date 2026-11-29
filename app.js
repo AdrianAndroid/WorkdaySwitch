@@ -158,8 +158,12 @@
     var lastStage = sch2.stages[sch2.stages.length - 1];
     nodesNote.innerHTML = '<em>跨夜</em><span>' + lastStage.name + ' ' +
       WDS.clockText(lastStage.from) + ' → 次日 ' +
-      WDS.clockText(sch2.stages[0].from) + ' 起床</span>';
+      WDS.clockText(sch2.stages[0].from) + ' 起床</span><i>›</i>';
     nodesNote.hidden = false;
+    nodesNote.setAttribute('aria-label', '跳到' + lastStage.name);
+    nodesNote.addEventListener('click', function () {
+      jumpToStage(sch2.stages.length - 1);
+    });
     last.stageIndex = -1;
   }
 
@@ -206,6 +210,7 @@
       last.span = span;
     }
     if (last.stageIndex !== state.stageIndex) {
+      nodesNote.classList.toggle('is-active', state.stageIndex === WDS.getSchedule().stages.length - 1);
       nodeEls.forEach(function (el, i) {
         el.classList.toggle('is-active', i === state.stageIndex);
       });

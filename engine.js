@@ -1388,6 +1388,6 @@
     stageAt: stageAt, stageSpan: stageSpan, lensWorldX: lensWorldX, bandAt: bandAt,
     setSchedule: setSchedule, getSchedule: getSchedule, scheduleConfig: scheduleConfig,
     DEFAULT_SCHEDULE: DEFAULT_SCHEDULE,
-    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.8.1'
+    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.8.4'
   };
 });
