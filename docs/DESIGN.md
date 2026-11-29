@@ -5,6 +5,8 @@
 
 当前版本 **v0.8.4**（2026-11-29）。
 
+在线演示：**https://adrianandroid.github.io/WorkdaySwitch/**（GitHub Pages，源 = `main` 分支根目录，推上去约 1 分钟自动重建）。
+
 ---
 
 ## 1. 现在到哪一步
