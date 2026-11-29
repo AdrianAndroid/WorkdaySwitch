@@ -8,7 +8,8 @@
 
 - **WHEN** 页面加载完成
 - **THEN** 画面 MUST 从 07:30 的公寓晨光开始
-- **AND** 一整轮 MUST 用时 39 秒（容差 ±2 秒）后回到起点
+- **AND** 一整轮 MUST 用时 90 秒（容差 ±5 秒，`app.js` 的 `DAY_SECONDS`）后回到起点
+- **AND** 一轮时长 MUST 只由一个常量控制，MUST NOT 在时间映射里加曲线（历史教训见 design §3.5）
 
 #### Scenario: 匀速推进
 

@@ -6,7 +6,7 @@
 
   var RATIO = 0.3316;   /* 高 / 宽（实测 191/576） */
   var RING = 0.0269;    /* 外壳环厚 / 宽 */
-  var DAY_SECONDS = 39; /* 一轮 24 小时的真实秒数 */
+  var DAY_SECONDS = 90; /* 一轮 24 小时的真实秒数（一拍 ≈ 1 小时 = 3.75 秒） */
   var LENS_SPAN = 0.7;  /* 球心可走区间 0.15–0.85，占内容宽的 70%，对应整天 24 小时 */
   var params = new URLSearchParams(location.search);
 
@@ -50,6 +50,10 @@
     lensX = state.lensTarget;
     if (params.get('play') !== '1') state.playing = false;
   }
+
+  /* 调试：?clock=0.5 把动作定格在第 0.5 秒（8fps → 第 4 帧），用来逐帧验收主角动作 */
+  var clockParam = parseFloat(params.get('clock'));
+  if (!isNaN(clockParam)) state.animClock = clockParam;
 
   /* ---------------- 布局 ---------------- */
   function layout() {
@@ -155,6 +159,11 @@
     if (state.playing && !dragging && !reduced) {
       state.t = (state.t + dt / DAY_SECONDS) % 1;
     }
+    /* 动作帧用真实时间推进，和 24 小时时间轴解耦；暂停/拖动时不走，定格当前帧 */
+    if (state.playing && !dragging && !reduced) {
+      state.animClock = (state.animClock || 0) + dt;
+    }
+    if (state.animClock == null) state.animClock = 0;
     WDS.update(state);
 
     /* 球位平滑：平时慢追随（本来就是匀速走），拖动时跟手。

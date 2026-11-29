@@ -12,8 +12,8 @@
 
 #### Scenario: 镜内有人
 
-- **WHEN** 球位落在某个时刻块的时间范围内
-- **THEN** 镜内 MUST 显示该时刻块的主角与道具
+- **WHEN** 球位落在某个时刻带的时间范围内
+- **THEN** 镜内 MUST 显示该时刻带的主角与随身道具
 - **AND** 主角 MUST 只出现在镜内，MUST NOT 溢出到球外的街景上
 
 #### Scenario: 同址
@@ -22,34 +22,24 @@
 - **THEN** 镜内内容的相对位移 MUST 约为 `d × 1.22`（与透镜放大倍率一致）
 - **AND** MUST NOT 出现"内容钉死在球心、不随世界滑动"的现象
 
-### Requirement: 时刻块
+### Requirement: 时刻带全时间覆盖
 
-生活层 SHALL 按"时刻块"组织，每个块有唯一的时间锚点和横坐标，球位决定显示哪一块。
+生活层 SHALL 按"时刻带"组织；每个场景的时刻带 MUST 首尾相接、覆盖该场景的整段时段。
 
 #### Scenario: 选取
 
-- **WHEN** 当前分钟数为 `m`
-- **THEN** MUST 选中 `mins <= m` 的最后一个时刻块
-- **AND** 若该块与 `m` 的时间差超过该块跨度的一半，MUST 回退为"只画街景"
+- **WHEN** 当前分钟数为 `m`，场景 id 为 `sid`
+- **THEN** MUST 选中 `from <= m < to` 的那个时刻带（找不到时取该场景最后一个）
+- **AND** 任一分钟 MUST NOT 出现"没有时刻带"的空档
+
+#### Scenario: 按分钟而不是按进度
+
+- **WHEN** 场景段长度被调整
+- **THEN** 时刻带的时间锚点 MUST 仍是"一天里的绝对分钟"
+- **AND** MUST NOT 写成"场景内偏移"
 
 #### Scenario: 覆盖五个场景
 
 - **WHEN** 完整播放一轮
-- **THEN** 五个场景 MUST 各自至少有一个时刻块
-- **AND** 同一场景内的不同时刻块 MUST 在道具或姿态上有可见差异
-
-### Requirement: 生活层的渲染缓存
-
-生活层 SHALL 以预渲染 sprite 的形式缓存，避免每帧重画图元。
-
-#### Scenario: 缓存键
-
-- **WHEN** 首次进入某时刻块
-- **THEN** MUST 生成该块的 sprite 并缓存
-- **AND** 缓存键 MUST 包含场景 id、时刻块 id 与主题（light/dusk/dark）
-
-#### Scenario: 每帧开销
-
-- **WHEN** 稳定播放
-- **THEN** 每帧 MUST 只绘制 1 个时刻块
-- **AND** MUST NOT 每帧重新生成任何 sprite
+- **THEN** 五个场景 MUST 各自至少有 1 个时刻带
+- **AND** 同一场景内不同时刻带 MUST 在姿势上有可见差异
