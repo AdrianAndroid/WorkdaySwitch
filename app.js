@@ -154,9 +154,9 @@
   }
 
   /* 给定分钟数反解 t（曲线单调递增，二分即可） */
-  /* minutesAt 是匀速线性映射，反解就是一次除法 */
+  /* 两幕映射的反解在引擎里（白天/夜里各自 0–100%） */
   function tFromMinutes(min) {
-    return ((min % 1440) + 1440) % 1440 / 1440;
+    return WDS.tAt(min);
   }
 
   function jumpToStage(i) {
@@ -252,6 +252,7 @@
     dragging = true;
     dragStartX = e.clientX;
     dragStartMinutes = state.minutes;
+    dragStartT = state.t;
     cv.setPointerCapture(e.pointerId);
     cv.style.cursor = 'grabbing';
     e.preventDefault();
@@ -265,9 +266,12 @@
     }
     var dx = e.clientX - dragStartX;
     /* 球是时间指针：手指拖多远，时间就按横轴的刻度走多远（整条轨道 = 24 小时） */
-    var mins = dragStartMinutes + (dx / box.w) * (1440 / LENS_SPAN);
-    mins = ((mins % 1440) + 1440) % 1440;
-    state.t = tFromMinutes(mins);
+    /* 屏幕横移一格 = 球走一格；球半轮走 70% 宽度，所以 Δt = Δx/宽 × (0.5/0.7)。
+       拖动时锁在当幕里，不越过 0.5 那道翻页缝，免得球突然跳回左边。 */
+    var half = dragStartT < 0.5 ? 0 : 0.5;
+    var t = dragStartT + (dx / box.w) * (0.5 / LENS_SPAN);
+    t = half + Math.max(0.0004, Math.min(0.4996, t - half));
+    state.t = t;
     WDS.update(state);
     lensX = state.lensTarget;
   });

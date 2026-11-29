@@ -21,9 +21,30 @@
      匀速：播放进度与一天 24 小时严格成正比，球在横轴上的速度恒定。
      0 分钟对应"第一个阶段的开始"，具体钟点由阶段表决定（默认 06:00 起床）。
      以后接真实时间/日历事件时，把这里的 t 换成 (now - dayStart)/86400000 即可。 */
+  /* ---------------- 时间 ↔ 进度：一轮分两幕 ----------------
+     第一幕 = 起床 → 回家休息（白天）/ 第二幕 = 回家休息 → 次日起床（夜里）。
+     两幕各占半轮 45 秒，各自从 0% 走到 100%，所以球每轮横扫两遍：
+     白天走到最右端正好是"到家"，此刻硬切翻页、球回到最左开始夜里那一遍。
+     钟点照旧连续（21:30 → 08:30 不断），只断镜头。 */
+  var SEG = { day: 780, night: 660 };
+
+  function normMin(min) {
+    return ((min % 1440) + 1440) % 1440;
+  }
+  /* 当前这一段（白天 or 夜里）内部走到了几成 */
+  function segU(min) {
+    var m = normMin(min);
+    if (m < SEG.day) return SEG.day ? m / SEG.day : 0;
+    return SEG.night ? (m - SEG.day) / SEG.night : 0;
+  }
   function minutesAt(t) {
     var u = t - Math.floor(t);
-    return u * 1440;
+    if (u < 0.5) return SEG.day * (u / 0.5);
+    return SEG.day + SEG.night * ((u - 0.5) / 0.5);
+  }
+  function tAt(min) {
+    var u = segU(min);
+    return normMin(min) < SEG.day ? 0.5 * u : 0.5 + 0.5 * u;
   }
 
   /* ---------------- 场景 = 一张街景底图 ----------------
@@ -36,7 +57,7 @@
        床上/床边的房间不能 follow，否则床会跟着人滑。 */
     { id: 'office',  name: '办公室日光', theme: 'light', axMin: 18, axMax: 112, follow: true },
     { id: 'metroPM', name: '晚高峰地铁', theme: 'dusk',  axMin: 22, axMax: 110 },
-    { id: 'night',   name: '跨夜梦境', theme: 'dark',  axMin: 80, axMax: 85 }
+    { id: 'night',   name: '跨夜梦境', theme: 'dark',  axMin: 68, axMax: 68 }
   ];
   var SCENE_BY_ID = {};
   for (var si = 0; si < SCENES.length; si++) SCENE_BY_ID[SCENES[si].id] = SCENES[si];
@@ -51,23 +72,23 @@
      bands = 阶段内的动作带，f 是"阶段内的相对位置" 0..1。
      用相对位置而不是绝对分钟：改阶段时长，动作按比例拉伸，不会把某段动作挤没。 */
   var DEFAULT_SCHEDULE = [
-    { id: 'wake', name: '起床', scene: 'morning', start: 360,   /* 06:00 */
+    { id: 'wake', name: '起床', scene: 'morning', start: 510,   /* 08:30 */
       lens: '闹钟轰鸣 · SMF 唤醒',
       bands: [
         { f: 0,    pose: 'sitBed' },
         { f: 0.40, pose: 'stand' },
         { f: 0.62, pose: 'walk', dx: 6 }
       ] },
-    { id: 'commuteAM', name: '通勤', scene: 'metroAM', start: 450,  /* 07:30 */
+    { id: 'commuteAM', name: '通勤', scene: 'metroAM', start: 570,  /* 09:30 */
       lens: '早高峰穿梭 · 灵蝶伴行',
       bands: [{ f: 0, pose: 'strap' }] },
-    { id: 'workAM', name: '上午工作', scene: 'office', start: 540,   /* 09:00 */
+    { id: 'workAM', name: '上午工作', scene: 'office', start: 600,   /* 10:00 */
       lens: '上午开工 · 屏幕里藏着小橘猫',
       bands: [{ f: 0, pose: 'sitType' }] },
     { id: 'lunch', name: '中午休息', scene: 'office', start: 720,    /* 12:00 */
       lens: '午饭时间 · 便当与窗光',
       bands: [{ f: 0, pose: 'sitLunch' }] },
-    { id: 'workPM', name: '下午工作', scene: 'office', start: 810,   /* 13:30 */
+    { id: 'workPM', name: '下午工作', scene: 'office', start: 840,   /* 14:00 */
       lens: '下午的工位 · 键盘、摸鱼、打盹',
       bands: [
         { f: 0,    pose: 'sitType' },
@@ -76,15 +97,17 @@
         { f: 0.72, pose: 'sitSleep' },
         { f: 0.88, pose: 'sitType' }
       ] },
-    { id: 'commutePM', name: '通勤', scene: 'metroPM', start: 1080,  /* 18:00 */
+    { id: 'commutePM', name: '通勤', scene: 'metroPM', start: 1260,  /* 21:00 */
       lens: 'SuperMataFly 星夜穿行',
       bands: [{ f: 0, pose: 'strap' }] },
-    { id: 'rest', name: '回家休息', scene: 'night', start: 1170,     /* 19:30 */
+    { id: 'rest', name: '回家休息', scene: 'night', start: 1290,     /* 21:30 */
       lens: 'SuperMataFly 跨夜伴飞',
       bands: [
-        { f: 0,    pose: 'sitBed' },
-        { f: 0.18, pose: 'sitPhone' },
-        { f: 0.42, pose: 'lieBed' }
+        { f: 0,    pose: 'sitBed' },     /* 21:30 到家，坐床边 */
+        { f: 0.08, pose: 'stand' },      /* 22:23 起身洗漱 */
+        { f: 0.16, pose: 'sitPhone' },   /* 23:16 刷手机 */
+        { f: 0.34, pose: 'lieBed' },     /* 01:14 钻进被窝 */
+        { f: 0.80, pose: 'lieTurn' }     /* 06:18 翻身，快该起了 */
       ] }
   ];
 
@@ -96,7 +119,7 @@
 
   /* 某一分钟时球心在世界坐标（0..LW）里的位置——主角站位、可见性都拿它算 */
   function lensWorldX(min) {
-    return LW * (LENS_X0 + (LENS_X1 - LENS_X0) * (min / 1440));
+    return LW * (LENS_X0 + (LENS_X1 - LENS_X0) * segU(min));
   }
 
   var SCHED = null;   /* 派生表：由阶段表算出来的绝对区间 + 每场景站位 */
@@ -113,10 +136,12 @@
     for (var j = 0; j < src.length; j++) {
       src[j].off = ((src[j].start - dayStart) % 1440 + 1440) % 1440;
     }
-    src.sort(function (a, b2) { return a.off - b2.off; });
-    if (src[0].off !== 0) throw new Error('首段必须从 0 起');
+    /* 不静默排序：按面板里的顺序必须严格递增，颠倒了就报错让用户改回来，
+       否则"上午工作 06:40"会被悄悄挪到一天最后，看着像 bug */
     for (var k = 1; k < src.length; k++) {
-      if (src[k].off <= src[k - 1].off) throw new Error('阶段开始时间必须递增：' + src[k].name);
+      if (src[k].off <= src[k - 1].off) {
+        throw new Error('阶段顺序不对：' + src[k].name + ' 要比 ' + src[k - 1].name + ' 晚');
+      }
     }
 
     /* 1) 每段的时间区间 */
@@ -166,7 +191,9 @@
     }
 
     for (var z = 0; z < stages.length; z++) delete stages[z].src;
-    return { dayStart: dayStart, stages: stages, sceneX: sceneX, bands: [].concat.apply([], stages.map(function (z) { return z.bands; })) };
+    SEG.day = stages[stages.length - 1].from;
+    SEG.night = 1440 - SEG.day;
+    return { dayStart: dayStart, stages: stages, sceneX: sceneX, split: SEG.day, bands: [].concat.apply([], stages.map(function (z) { return z.bands; })) };
   }
 
   SCHED = buildSchedule(DEFAULT_SCHEDULE);
@@ -217,7 +244,7 @@
     var sc = SCENES[s.sceneIndex];
     s.sceneU = Math.max(0, Math.min(1, (s.minutes - st.from) / (st.to - st.from)));
     s.stageU = s.sceneU;
-    s.lensTarget = LENS_X0 + (LENS_X1 - LENS_X0) * (s.minutes / 1440);
+    s.lensTarget = LENS_X0 + (LENS_X1 - LENS_X0) * segU(s.minutes);
     s.theme = sc.theme;
     s.lensText = st.lens || sc.name;
     s.clockText = clockText(s.minutes);
@@ -266,7 +293,7 @@
   /* 每套动作的帧数，按 8fps 播 */
   var POSE_FRAMES = {
     sitBed: 6, lieBed: 6, strap: 8, walk: 8, stand: 6,
-    sitType: 8, sitPhone: 8, sitStretch: 8, sitSleep: 8, sitLunch: 8
+    sitType: 8, sitPhone: 8, sitStretch: 8, sitSleep: 8, sitLunch: 8, lieTurn: 6
   };
 
   /* 帧表：每套动作的逐帧偏移。用查表而不是正弦——1px 精度下手调才看得见差别 */
@@ -369,6 +396,17 @@
       return;
     }
 
+    /* ---- 侧躺：翻了个身，一只手搭在被子外 ---- */
+    if (pose === 'lieTurn') {
+      var tb = FT.lie.breathe[t];
+      R(-2, -13 + tb, 7, 5, dark);                  /* 头侧过去了 */
+      R(-1, -11 + tb, 4, 3, skin);
+      R(2, -10 + tb, 1, 1, dark);                   /* 闭着的眼 */
+      R(3, -7, 7, 3, cloth);                        /* 肩膀 */
+      R(5, -6, 3, 1, skin);                         /* 手搭在被子外 */
+      return;
+    }
+
     /* ---- 坐姿系列 ---- */
     var hd = (pose === 'sitSleep') ? 4 : 0;
     var hx = (pose === 'sitSleep') ? 1 : 0;
@@ -451,7 +489,7 @@
       g.fillStyle = '#6a8fa5';   g.fillRect(bx, 26, 10, 1);
     },
     night: function (g, P, act, ax, f) {
-      var lying = act.pose === 'lieBed';
+      var lying = (act.pose === 'lieBed' || act.pose === 'lieTurn');
       var bx = Math.round(ax) - (lying ? 2 : 5);
       var bw = lying ? 18 : 10;
       var br = lying ? (FT.lie.breathe[((f || 0) % 6 + 6) % 6] ? 1 : 0) : 0;
@@ -864,55 +902,71 @@
     k.fill(0, 26, LW, 1, P.skirt);
 
     /* 左端落地灯：胶囊左圆头处的那团暖光 */
-    k.fill(5, 20, 1, 7, P.lampPole);
-    k.fill(2, 21, 7, 1, P.lampPole);
-    k.fill(3, 9, 6, 4, P.lampShade);
-    var lg = g.createRadialGradient(6, 12, 0, 6, 12, 11);
-    lg.addColorStop(0, 'rgba(255,246,214,0.96)');
-    lg.addColorStop(0.34, 'rgba(255,238,186,0.48)');
+    k.fill(3, 20, 1, 7, P.lampPole);
+    k.fill(1, 21, 6, 1, P.lampPole);
+    k.fill(2, 10, 5, 3, P.lampShade);
+    var lg = g.createRadialGradient(4, 12, 0, 4, 12, 10);
+    lg.addColorStop(0, 'rgba(255,246,214,0.92)');
+    lg.addColorStop(0.34, 'rgba(255,238,186,0.42)');
     lg.addColorStop(1, 'rgba(255,238,186,0)');
-    g.fillStyle = lg; g.fillRect(0, 1, 20, 26);
-    k.fill(5, 13, 3, 1, '#fffdf4');
+    g.fillStyle = lg; g.fillRect(0, 2, 18, 24);
+    k.fill(3, 13, 3, 1, '#fffdf4');
 
-    /* 霓虹招牌 5MF */
-    k.text3('5MF', 15, 8, P.neon, 2, 'rgba(233,227,198,0.55)');
+    /* 玄关：第二幕开头那几秒镜头正好停在这儿——鞋柜、挂着的外套、换下的拖鞋 */
+    k.fill(10, 19, 14, 7, '#4b4d59');
+    k.fill(10, 19, 14, 1, '#5b5d6a');
+    k.fill(16, 20, 1, 6, '#2a2b33');
+    k.fill(12, 21, 2, 1, P.lampPole);
+    k.fill(17, 21, 2, 1, P.lampPole);
+    k.fill(10, 26, 14, 1, '#1b1c23');
+    k.fill(24, 9, 1, 1, '#5b5d68');           /* 挂钩 */
+    k.fill(22, 10, 5, 8, '#4d5568');          /* 外套 */
+    k.fill(22, 10, 5, 1, '#5a6276');
+    k.fill(24, 12, 1, 1, '#6a7488');
+    k.fill(18, 27, 3, 1, '#5a5d69');          /* 拖鞋 */
+    k.fill(22, 27, 3, 1, '#5a5d69');
+    k.fill(18, 26, 1, 1, '#666a76');
+    k.fill(22, 26, 1, 1, '#666a76');
+    var eg = g.createRadialGradient(19, 12, 0, 19, 12, 11);
+    eg.addColorStop(0, 'rgba(255,214,150,0.20)');
+    eg.addColorStop(1, 'rgba(255,214,150,0)');
+    g.fillStyle = eg; g.fillRect(6, 0, 28, 26);
+    k.fill(18, 7, 3, 1, '#6a6157');           /* 门口那盏小灯 */
 
-    /* 窗 */
-    k.fill(42, 4, 30, 17, '#4a4d59');
-    k.fill(43, 5, 28, 15, '#10131a');
+    /* 窗：夜里的月亮归它（位置在球第二幕前半程会扫过的地方） */
+    k.fill(28, 4, 22, 17, '#4a4d59');
+    k.fill(29, 5, 20, 15, '#10131a');
     g.fillStyle = P.star;
-    for (var i = 0; i < 16; i++) g.fillRect(44 + ((i * 11) % 26), 6 + ((i * 7) % 13), 1, 1);
-    k.fill(56, 7, 4, 4, '#dfe6fb');
-    k.fill(57, 8, 2, 2, '#ffffff');
-    k.fill(56, 5, 1, 15, '#4a4d59');     /* 竖向窗框 */
-    k.fill(43, 12, 28, 1, '#4a4d59');
-    k.fill(41, 20, 32, 1, '#5b5e6b');    /* 窗台 */
+    for (var i = 0; i < 13; i++) g.fillRect(30 + ((i * 11) % 18), 6 + ((i * 7) % 13), 1, 1);
+    k.fill(29, 5, 1, 15, '#4a4d59');          /* 竖向窗框 */
+    k.fill(39, 5, 1, 15, '#4a4d59');
+    k.fill(29, 12, 20, 1, '#4a4d59');
+    k.fill(27, 20, 24, 1, '#5b5e6b');         /* 窗台 */
 
-    /* 床：横坐标对准夜里球会路过的 76–112 段 */
-    k.fill(76, 12, 2, 14, '#3d3e48');
-    k.fill(76, 12, 42, 1, '#474854');
-    k.fill(78, 16, 38, 11, P.bed);
-    k.fill(78, 18, 38, 8, P.sheet);
-    k.dith(78, 18, 38, 8, P.sheet, P.inner, 1);
-    k.fill(79, 15, 11, 4, P.pillow);
-    k.fill(76, 26, 42, 1, '#3d3e48');
+    /* 床：52–94，站位 68（第二幕中点）正好压在中间偏枕头那头 */
+    k.fill(52, 12, 2, 14, '#3d3e48');
+    k.fill(52, 12, 42, 1, '#474854');
+    k.fill(54, 16, 38, 11, P.bed);
+    k.fill(54, 18, 38, 8, P.sheet);
+    k.dith(54, 18, 38, 8, P.sheet, P.inner, 1);
+    k.fill(55, 15, 11, 4, P.pillow);
+    k.fill(52, 26, 42, 1, '#3d3e48');
+    k.fill(72, 18, 9, 5, P.sheet);
+    k.fill(72, 18, 9, 1, '#3a3b46');
 
-    /* 人坐在床上（生活层绘制） */
-    k.fill(96, 18, 9, 5, P.sheet);
-    k.fill(96, 18, 9, 1, '#3a3b46');
-
-    /* 桌 + 显示器 */
-    k.fill(120, 20, 14, 2, P.wood);
-    k.fill(121, 22, 1, 4, '#262730');
-    k.fill(132, 22, 1, 4, '#262730');
-    k.fill(122, 12, 10, 8, P.case);
-    k.fill(123, 13, 8, 6, P.screen);
-    g.fillStyle = 'rgba(170,210,240,0.40)';
-    g.fillRect(124, 15, 4, 1); g.fillRect(124, 17, 6, 1);
-    k.fill(126, 20, 3, 1, P.case);
+    /* 桌 + 显示器 + 墙上的霓虹 */
+    k.fill(96, 20, 26, 2, P.wood);
+    k.fill(97, 22, 1, 4, '#262730');
+    k.fill(120, 22, 1, 4, '#262730');
+    k.fill(100, 12, 12, 8, P.case);
+    k.fill(101, 13, 10, 6, '#1d2027');            /* 屏幕熄了，只留一点反光 */
+    g.fillStyle = 'rgba(150,180,210,0.16)';
+    g.fillRect(102, 14, 5, 1); g.fillRect(102, 18, 8, 1);
+    k.fill(104, 20, 4, 1, P.case);
+    k.text3('5MF', 110, 8, P.neon, 1, 'rgba(233,227,198,0.45)');
 
     /* 地毯 */
-    k.fill(6, 30, 30, 4, '#23242c');
+    k.fill(8, 30, 26, 4, '#23242c');
     PAL.night = P;
   };
 
@@ -1107,6 +1161,12 @@
         ctx.globalAlpha = 1;
       }
 
+      /* Z4-c 夜间活景：月亮过中天、星子眨、显示器休眠灯、被子上的猫、零点翻页
+         全部画在镜内的世界坐标系里，所以它们跟着球一起被放大平移 */
+      if (scene.id === 'night') {
+        drawNightLive(ctx, s, box, cx, cy, Z);
+      }
+
       ctx.globalCompositeOperation = 'lighter';
       var gl = ctx.createRadialGradient(cx, cy - r * 0.12, 0, cx, cy, r);
       gl.addColorStop(0, dark ? 'rgba(190,200,255,0.10)' : 'rgba(255,246,220,0.05)');
@@ -1143,8 +1203,121 @@
       drawBadge(ctx, s, box, cx, cy, r);
     }
 
+    function drawNightLive(ctx, s, box, cx, cy, Z) {
+      var mins = s.minutes == null ? 0 : s.minutes;
+      var clock = s.animClock != null ? s.animClock : s.t * 90;
+      var st = stageAt(mins);
+      var p = st && st.span ? (mins - st.from) / st.span : 0;
+      var lx = cx - (cx - box.x) * Z, ly = cy - (cy - box.y) * Z;
+      var sc = box.w * Z / LW;
+
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.scale(sc, sc);
+
+      /* 月亮：窗右半边往上爬（镜头夜里只罩得住床和窗的右沿，放窗左看不见） */
+      var mx = 31 + 14 * p, my = 13.4 - 4.6 * Math.sin(Math.PI * p);
+      var halo = ctx.createRadialGradient(mx, my, 0, mx, my, 5);
+      halo.addColorStop(0, 'rgba(214,220,246,0.22)');
+      halo.addColorStop(1, 'rgba(214,220,246,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(mx, my, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(232,229,208,0.92)';
+      ctx.beginPath(); ctx.arc(mx, my, 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(206,206,196,0.55)';
+      ctx.beginPath(); ctx.arc(mx - 0.6, my - 0.4, 0.7, 0, Math.PI * 2); ctx.fill();
+
+      /* 星子：窗格里 18 颗，各自眨自己的 */
+      for (var i = 0; i < 18; i++) {
+        var sx = 30 + ((i * 37) % 18) + 0.5;
+        var sy = 6 + ((i * 53) % 11) + 0.5;
+        var tw = 0.25 + 0.6 * Math.abs(Math.sin(clock * 1.7 + i * 1.3));
+        ctx.fillStyle = 'rgba(226,232,255,' + tw.toFixed(2) + ')';
+        var big = (i % 5 === 0);
+        ctx.fillRect(sx, sy, big ? 1.4 : 1, big ? 1.4 : 1);
+      }
+
+      /* 显示器休眠灯：睡着以后那点蓝绿一呼一吸 */
+      var led = (Math.floor(clock / 1.1) % 2) === 0;
+      ctx.fillStyle = led ? 'rgba(120,233,222,0.92)' : 'rgba(120,233,222,0.16)';
+      ctx.fillRect(105, 14, 1, 1);
+      if (led) {
+        ctx.fillStyle = 'rgba(120,233,222,0.16)';
+        ctx.fillRect(104, 13, 3, 3);
+      }
+
+      /* 月光斜着落在被子上：一条慢慢呼吸的亮带，空镜也不至于死 */
+      var beam = 0.10 + 0.04 * Math.sin(clock * 0.6);
+      var bg = ctx.createLinearGradient(52, 8, 94, 26);
+      bg.addColorStop(0, 'rgba(176,196,240,0)');
+      bg.addColorStop(0.45, 'rgba(176,196,240,' + beam.toFixed(3) + ')');
+      bg.addColorStop(1, 'rgba(176,196,240,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.moveTo(64, 8); ctx.lineTo(82, 8);
+      ctx.lineTo(96, 26); ctx.lineTo(72, 26);
+      ctx.closePath(); ctx.fill();
+
+      /* 被子上的猫：蜷在床右头，尾巴一摆一摆，呼吸看得见 */
+      var tail = Math.floor(clock * 5) % 4;
+      var catY = 14 + (Math.floor(clock * 1.4) % 2);
+      ctx.fillStyle = 'rgba(30,34,44,0.75)';               /* 影子，把猫压在床面上 */
+      ctx.fillRect(75, catY + 4, 10, 1);
+      ctx.fillStyle = 'rgba(154,160,180,1)';
+      ctx.fillRect(76, catY, 8, 4);                        /* 蜷起来的身子 */
+      ctx.fillRect(83, catY - 1, 3, 3);                    /* 头 */
+      ctx.fillRect(83, catY - 2, 1, 1);                    /* 左耳 */
+      ctx.fillRect(85, catY - 2, 1, 1);                    /* 右耳 */
+      ctx.fillStyle = 'rgba(96,102,120,1)';                /* 背上的两道虎斑 */
+      ctx.fillRect(77, catY, 1, 4);
+      ctx.fillRect(79, catY, 1, 4);
+      ctx.fillStyle = 'rgba(178,186,206,1)';               /* 胸前那撮白 */
+      ctx.fillRect(80, catY + 2, 3, 2);
+      ctx.fillStyle = 'rgba(226,236,255,1)';               /* 睁着的眼睛 */
+      ctx.fillRect(84, catY, 1, 1);
+      ctx.fillRect(85, catY, 1, 1);
+      ctx.fillStyle = 'rgba(154,160,180,1)';
+      ctx.fillRect(74, catY + 2 + (tail === 1 || tail === 2 ? 1 : 0), 2, 1);
+      ctx.fillRect(73, catY + 1 + (tail === 2 ? 1 : 0), 1, 1);
+
+      /* 床尾那盏地灯的余光，证明屋里有人 */
+      var lamp = 0.10 + 0.05 * Math.sin(clock * 0.9);
+      var lg = ctx.createRadialGradient(110, 12, 0, 110, 12, 10);
+      lg.addColorStop(0, 'rgba(255,206,132,' + lamp.toFixed(3) + ')');
+      lg.addColorStop(1, 'rgba(255,206,132,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(98, 1, 26, 24);
+
+      /* 睡着时头顶飘的 Zzz */
+      var np = bandAt(mins);
+      if (np && (np.pose === 'lieBed' || np.pose === 'lieTurn')) {
+        var zf = (clock % 3.6) / 3.6;
+        var za = (1 - zf) * 0.55;
+        ctx.fillStyle = 'rgba(206,220,255,' + za.toFixed(2) + ')';
+        var zx = 62 + zf * 5, zy = 9 - zf * 4;
+        ctx.fillRect(zx, zy, 2, 1);
+        ctx.fillRect(zx + 1, zy + 1, 1, 1);
+        ctx.fillRect(zx, zy + 2, 2, 1);
+      }
+
+      /* 零点翻页：跨过 00:00 的那几秒，镜里轻轻亮一下 */
+      var dayStart = SCHED.dayStart || 0;
+      var mid = (1440 - dayStart) % 1440;
+      var d = Math.abs(mins - mid); if (d > 720) d = 1440 - d;
+      if (d < 5) {
+        var a = (1 - d / 5) * 0.26;
+        var g = ctx.createRadialGradient(LW / 2, LH / 2, 0, LW / 2, LH / 2, LW * 0.45);
+        g.addColorStop(0, 'rgba(214,220,246,' + a.toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(214,220,246,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, LW, LH);
+      }
+      ctx.restore();
+    }
+
     function drawBadge(ctx, s, box, cx, cy, r) {
-      var bw = box.w * 0.112;
+      var night = s.theme === 'dark';
+      var bw = box.w * (night ? 0.124 : 0.112);
       var bh = box.w * 0.036;
       var bx = cx - bw / 2;
       var by = cy + r - bh - box.w * 0.014;
@@ -1175,6 +1348,16 @@
         widths.push(w); total += w;
       }
       var x = bx + bw / 2 - total / 2;
+      if (night) {
+        var pad = fs * 0.55;
+        x = bx + bw / 2 - (total + pad) / 2 + pad;
+        var sxp = x - pad * 0.55, syp = by + bh / 2;
+        ctx.fillStyle = 'rgba(226,232,255,0.85)';
+        ctx.beginPath();
+        ctx.moveTo(sxp, syp - fs * 0.34); ctx.lineTo(sxp + fs * 0.13, syp);
+        ctx.lineTo(sxp, syp + fs * 0.34); ctx.lineTo(sxp - fs * 0.13, syp);
+        ctx.closePath(); ctx.fill();
+      }
       for (var j = 0; j < text.length; j++) {
         ctx.fillText(text[j], x + widths[j] / 2, by + bh / 2 + fs * 0.02);
         x += widths[j];
@@ -1199,11 +1382,11 @@
 
   return {
     LW: LW, LH: LH, SCENES: SCENES, LENS_R: LENS_R,
-    minutesAt: minutesAt, update: update, initialState: initialState,
+    minutesAt: minutesAt, tAt: tAt, segU: segU, update: update, initialState: initialState,
     clockText: clockText, sceneSpan: sceneSpan, createRenderer: createRenderer,
     stageAt: stageAt, stageSpan: stageSpan, lensWorldX: lensWorldX, bandAt: bandAt,
     setSchedule: setSchedule, getSchedule: getSchedule, scheduleConfig: scheduleConfig,
     DEFAULT_SCHEDULE: DEFAULT_SCHEDULE,
-    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.7.0'
+    actorX: actorX, POSE_FRAMES: POSE_FRAMES, version: '0.8.0'
   };
 });
